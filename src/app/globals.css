@@ -9,6 +9,8 @@
   --color-muted: #8b8b94;
   --color-accent: #e5243b;
   --color-accent-soft: #e5243b29;
+  /* Accent for text on dark backgrounds: #e5243b itself is ~3.6:1 on black, below WCAG AA for small text. */
+  --color-accent-bright: #ff6274;
   --color-ok: #3ccf91;
   --color-warn: #e8b04b;
 

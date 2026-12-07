@@ -1,6 +1,6 @@
 import { z } from "zod";
+import { guard } from "@/server/http/guard";
 import { writeAudit } from "@/server/audit/log";
-import { getOwner } from "@/server/auth/auth";
 import { setSetting } from "@/server/settings/store";
 import { getVoice, selectedVoiceId, VoiceProviderError } from "@/server/voice";
 import { voiceErrorMessage } from "@/server/voice/limits";
@@ -8,8 +8,9 @@ import { voiceErrorMessage } from "@/server/voice/limits";
 export const runtime = "nodejs";
 
 /** The voices the key can see plus the current selection. */
-export async function GET() {
-  if (!(await getOwner())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+export async function GET(request: Request) {
+  const denied = await guard(request, "voices");
+  if (denied) return denied;
   const voice = getVoice();
   if ("missing" in voice) return Response.json({ error: "Voice is not configured", problems: voice.missing.map((n) => `${n} is missing`) }, { status: 503 });
 
@@ -27,7 +28,8 @@ export async function GET() {
 const putSchema = z.object({ voiceId: z.string() });
 
 export async function PUT(request: Request) {
-  if (!(await getOwner())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const denied = await guard(request, "voices");
+  if (denied) return denied;
   const body = putSchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Invalid request" }, { status: 400 });
   try {

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { getOwner } from "@/server/auth/auth";
+import { rateLimited, safeReturnPath } from "@/server/http/guard";
 import { buildAuthUrl, CALLBACK_PATH, GOOGLE_SCOPES } from "@/server/integrations/google/oauth";
 
 export const runtime = "nodejs";
@@ -13,6 +14,8 @@ const SERVICES = {
 
 export async function GET(request: Request) {
   if (!(await getOwner())) return Response.redirect(new URL("/signin", request.url));
+  const limited = rateLimited("connect");
+  if (limited) return limited;
   const url = new URL(request.url);
   const service = url.searchParams.get("service");
   if (service !== "calendar" && service !== "youtube") return Response.json({ error: "Unknown service" }, { status: 400 });
@@ -20,7 +23,7 @@ export async function GET(request: Request) {
   if (!clientId) return Response.json({ error: "GOOGLE_CLIENT_ID is not set" }, { status: 503 });
 
   const write = url.searchParams.get("write") === "1";
-  const returnTo = url.searchParams.get("return")?.startsWith("/") ? url.searchParams.get("return")! : "/meetings";
+  const returnTo = safeReturnPath(url.searchParams.get("return"), "/meetings");
   const nonce = randomBytes(24).toString("base64url");
   // CSRF protection: the callback only proceeds when this cookie matches the returned state.
   (await cookies()).set("ultron_oauth", JSON.stringify({ nonce, service, returnTo }), {

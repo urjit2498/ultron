@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/ui/EmptyState";
 import { getVoice } from "@/server/voice";
 import { getOwner, signOut } from "@/server/auth/auth";
 import { getConnectionStatuses, type ConnectionState } from "@/server/status/connections";
+import { getSpendGuard } from "@/server/usage";
 
 export const metadata = { title: "Settings · ULTRON" };
 
@@ -11,11 +12,11 @@ const BADGE: Record<ConnectionState, { label: string; className: string }> = {
   configured: { label: "Key set", className: "bg-surface-2 text-text" },
   "not-configured": { label: "Not configured", className: "bg-surface-2 text-muted" },
   "not-connected": { label: "Not connected", className: "bg-surface-2 text-muted" },
-  error: { label: "Error", className: "bg-accent-soft text-accent" },
+  error: { label: "Error", className: "bg-accent-soft text-accent-bright" },
 };
 
 export default async function SettingsPage() {
-  const [owner, statuses] = await Promise.all([getOwner(), getConnectionStatuses()]);
+  const [owner, statuses, usage] = await Promise.all([getOwner(), getConnectionStatuses(), getSpendGuard().usage().catch(() => null)]);
   let voiceMissing: string[] = [];
   try {
     const voice = getVoice();
@@ -57,6 +58,35 @@ export default async function SettingsPage() {
           <div className="rounded-2xl border border-border bg-surface p-4">
             {voiceMissing.length === 0 ? <VoicePicker /> : <p className="text-sm text-muted">Voice is off until these are set: {voiceMissing.join(", ")}.</p>}
           </div>
+        </section>
+
+        <section aria-labelledby="usage">
+          <h2 id="usage" className="mb-1 text-xs uppercase tracking-widest text-muted">
+            Today&apos;s usage
+          </h2>
+          <p className="mb-3 text-xs text-muted">Daily caps protect your API bills. They reset at midnight (India time) and are set with ULTRON_DAILY_* on the server.</p>
+          {usage ? (
+            <ul className="space-y-3 rounded-2xl border border-border bg-surface p-4">
+              {usage.map((u) => {
+                const pct = Math.round((u.used / u.limit) * 100);
+                return (
+                  <li key={u.metric}>
+                    <div className="mb-1 flex justify-between text-sm">
+                      <span>{u.label}</span>
+                      <span className="text-muted">
+                        {u.used.toLocaleString("en-IN")} / {u.limit.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label={u.label} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+                      <div className={`h-full rounded-full ${pct >= 90 ? "bg-accent" : "bg-text/60"}`} style={{ width: `${pct}%` }} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">Usage is unavailable while the database is unreachable.</p>
+          )}
         </section>
 
         <section aria-labelledby="connections">

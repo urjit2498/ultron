@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getOwner } from "@/server/auth/auth";
+import { guard } from "@/server/http/guard";
 import { getMemoryService, MEMORY_CATEGORIES } from "@/server/memory";
 import { dbMemoryStore } from "@/server/memory/store";
 import { getModelProvider } from "@/server/providers";
@@ -13,7 +13,8 @@ const listQuery = z.object({
 
 /** Lists memories; with `q`, a semantic search over active memories. */
 export async function GET(request: Request) {
-  if (!(await getOwner())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const denied = await guard(request, "memory");
+  if (denied) return denied;
   const params = listQuery.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!params.success) return Response.json({ error: "Invalid request" }, { status: 400 });
   const { status, q } = params.data;
@@ -25,7 +26,8 @@ const createBody = z.object({ content: z.string().trim().min(3).max(300), catego
 
 /** The owner adds a memory by hand: active immediately. */
 export async function POST(request: Request) {
-  if (!(await getOwner())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const denied = await guard(request, "memory");
+  if (denied) return denied;
   const body = createBody.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Write 3–300 characters and pick a category." }, { status: 400 });
   const { memory, duplicate } = await getMemoryService(getModelProvider()).remember(body.data.content, body.data.category, "manual");

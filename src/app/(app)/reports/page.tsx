@@ -116,7 +116,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                       <p className="truncate text-xs text-muted">{r.body.slice(0, 120)}</p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="text-[11px] uppercase tracking-widest text-accent">{KIND_LABEL[r.kind]}</p>
+                      <p className="text-[11px] uppercase tracking-widest text-accent-bright">{KIND_LABEL[r.kind]}</p>
                       <p className="text-xs text-muted">{when.format(r.createdAt)}</p>
                     </div>
                   </Link>
@@ -140,7 +140,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                   <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
                     {(items ?? []).map((v) => (
                       <li key={v.id} className="p-4">
-                        <a href={watchUrl(v.videoId)} target="_blank" rel="noreferrer noopener" className="text-sm hover:text-accent">
+                        <a href={watchUrl(v.videoId)} target="_blank" rel="noreferrer noopener" className="text-sm hover:text-accent-bright">
                           {v.title}
                         </a>
                         <p className="text-xs text-muted">

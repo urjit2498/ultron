@@ -1,5 +1,6 @@
+import { guard } from "@/server/http/guard";
 import { writeAudit } from "@/server/audit/log";
-import { getOwner } from "@/server/auth/auth";
+import { getSpendGuard, SpendLimitError } from "@/server/usage";
 import { getVoice, VoiceProviderError } from "@/server/voice";
 import { checkAudio, voiceErrorMessage } from "@/server/voice/limits";
 import { cleanTranscript } from "@/server/voice/transcript";
@@ -8,7 +9,8 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
-  if (!(await getOwner())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const denied = await guard(request, "transcribe");
+  if (denied) return denied;
 
   const voice = getVoice();
   if ("missing" in voice) return Response.json({ error: "Voice is not configured", problems: voice.missing.map((n) => `${n} is missing`) }, { status: 503 });
@@ -17,6 +19,13 @@ export async function POST(request: Request) {
   const audio = form?.get("audio");
   const check = checkAudio(audio);
   if (!check.ok) return Response.json({ error: check.error }, { status: check.status });
+
+  try {
+    await getSpendGuard().reserve("stt_requests");
+  } catch (error) {
+    if (error instanceof SpendLimitError) return Response.json({ error: error.message }, { status: 429 });
+    throw error;
+  }
 
   try {
     const { text: raw } = await voice.client.transcribe(audio as Blob, check.filename);
