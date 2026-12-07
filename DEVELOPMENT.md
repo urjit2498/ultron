@@ -11,7 +11,8 @@ Milestone 1 (Foundation) is the current code. See [ROADMAP.md](ROADMAP.md) for w
   - a Gemini API key from Google AI Studio
 - An ElevenLabs account (M2)
 - Calendar (M4): enable **Google Calendar API**; add the scopes `.../auth/calendar.readonly` and `.../auth/calendar.events` to the OAuth consent screen; add the redirect URI `http://localhost:3000/api/connect/google/callback` (and the same path on the production domain); publish the consent screen to **In production** (Testing-mode refresh tokens expire after 7 days)
-- Later: YouTube Data API (M5)
+- YouTube (M5): create an API key restricted to **YouTube Data API v3** and set `YOUTUBE_API_KEY` (search only; video summaries work without it)
+- Scheduled jobs (M5): set `CRON_SECRET` (16+ random characters) in Vercel; `vercel.json` schedules the morning brief (01:30 UTC = 07:00 IST) and end-of-day report (15:30 UTC = 21:00 IST). Locally, trigger with `curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/jobs/daily-brief`
 
 ## First run
 
@@ -49,7 +50,8 @@ The server validates the environment when it starts (`src/instrumentation.ts` �
 | `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_STT_MODEL` | ElevenLabs model ids for speech and transcription | M2 |
 | `GOOGLE_MAPS_API_KEY` | Optional. Traffic-aware routes and place search (Places API (New), Routes API, Geocoding API). Without it: OpenStreetMap | Assistant mode |
 | `TOKEN_ENCRYPTION_KEY` | OAuth tokens at rest (32 bytes, base64) | M4 |
-| `YOUTUBE_API_KEY` | YouTube Data API | M5 |
+| `YOUTUBE_API_KEY` | YouTube Data API v3 (search, video details) | M5 |
+| `CRON_SECRET` | Authenticates Vercel Cron calls to `/api/jobs/*` | M5 |
 
 All of these are server-only. Never prefix them with `NEXT_PUBLIC_`. On Vercel, set them in Project → Settings → Environment Variables.
 

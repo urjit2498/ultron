@@ -59,4 +59,6 @@ export interface ModelProvider {
   embed(texts: string[], purpose?: EmbedPurpose): Promise<number[][]>;
   /** A short answer grounded in live web results, when the provider supports it. */
   search?(query: string): Promise<SearchResult>;
+  /** Answers `prompt` about a public video by URL (the model watches it), when supported. */
+  watchVideo?(url: string, prompt: string, signal?: AbortSignal): Promise<string>;
 }

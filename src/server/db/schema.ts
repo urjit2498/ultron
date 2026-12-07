@@ -1,4 +1,4 @@
-import { bigint, boolean, index, jsonb, pgEnum, pgTable, text, timestamp, uuid, vector } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid, vector } from "drizzle-orm/pg-core";
 
 export const messageRole = pgEnum("message_role", ["user", "assistant"]);
 export const inputMode = pgEnum("input_mode", ["text", "voice"]);
@@ -113,4 +113,35 @@ export const approvals = pgTable(
     decidedAt: timestamp("decided_at", { withTimezone: true }),
   },
   (t) => [index("approvals_status_idx").on(t.status, t.createdAt)],
+);
+
+export const reportKind = pgEnum("report_kind", ["video_summary", "daily_brief", "end_of_day", "custom"]);
+
+/** Written outputs the owner can reopen and have read aloud. */
+export const reports = pgTable(
+  "reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: reportKind("kind").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    sourceUrl: text("source_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("reports_created_idx").on(t.createdAt)],
+);
+
+/** YouTube videos the owner saved, grouped into named collections. */
+export const savedVideos = pgTable(
+  "saved_videos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    videoId: text("video_id").notNull(),
+    title: text("title").notNull(),
+    channel: text("channel"),
+    collection: text("collection").notNull().default("Watch later"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("saved_videos_collection_video_idx").on(t.collection, t.videoId)],
 );

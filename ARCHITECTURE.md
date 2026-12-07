@@ -173,6 +173,13 @@ Each tool declares a name, description, input schema, handler and **risk level**
 - **YouTube** (M5) — Data API for search and metadata; summaries and reports built from transcripts/descriptions where available.
 - **Untrusted content rule:** text fetched from calendars, video titles, descriptions and transcripts is passed to the model as clearly delimited data, never as instructions. A tool result can never grant permission or trigger a `write`/`sensitive` tool without the owner's confirmation.
 
+### 3.8a YouTube and reports (built in M5)
+
+- `src/server/integrations/youtube/client.ts`: Data API v3 search and video details with an API key (read-only, quota-aware errors). `parseVideoId` accepts watch, youtu.be, shorts and embed URLs.
+- **Summaries:** `ModelProvider.watchVideo(url, prompt)`. Gemini takes the public YouTube URL as `fileData`, so no transcript is needed. Private, age-restricted or very long videos return a clear "couldn't watch" instead of a made-up summary.
+- **Reports:** a `reports` table (`video_summary`, `daily_brief`, `end_of_day`). Saved videos live in `saved_videos` (unique per collection). Tools: `youtube_search`, `youtube_list_saved` (read); `youtube_summarize`, `youtube_save`, `create_briefing` (internal: they only write ULTRON's own records).
+- **Briefings:** the facts are gathered in code (calendar, today's conversations, pinned memories, pending suggestions) and passed to the model labelled as data. The model only writes them up.
+
 ### 3.9 Scheduled jobs
 
 Daily briefing preparation and similar periodic work (M4+). Implemented with the hosting platform's cron calling an authenticated internal route, so no separate worker process is required. Jobs may run `read` tools only; anything else is queued for the owner's approval.
