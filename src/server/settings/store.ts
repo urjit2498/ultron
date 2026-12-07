@@ -20,6 +20,7 @@ export type Profile = z.infer<typeof profileSchema>;
 const SETTINGS = {
   "voice.id": z.string().regex(/^[A-Za-z0-9]{10,40}$/, "Not a valid ElevenLabs voice id"),
   profile: profileSchema,
+  "skills.seeded": z.boolean(),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;

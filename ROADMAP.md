@@ -150,6 +150,17 @@ Requested from the owner's reference video and approved on 2026-12-07. **Planned
 
 ### M3.2 — Skills
 
+**Status: built** on `claude/skills`, tested live.
+
+Built:
+- a `skills` table, plus four starter skills seeded once: Morning briefing, Prepare for my next meeting, Summarise this video, Wrap up my day
+- triggering by phrase (whole words, longest match, with lead-ins like "Hey ULTRON" ignored), with the text after the phrase passed as the skill's input
+- the model can also choose a skill with `start_skill`
+- a running skill gets a narrowed registry (`restrictTo`) holding only its allowed tools; write tools still need approval, and `start_skill` can never be allowed
+- a Skills screen to create, edit, turn on or off, delete and run (Run fills in the trigger phrase on Home; the owner still taps Ask)
+- a Skills panel on the dashboard, and `skill.run` entries in the audit log
+- an optional fallback chat model (`ULTRON_CHAT_FALLBACK_MODEL`), tried once when Gemini reports "high demand"
+
 **Goal:** reusable, named procedures ("morning briefing", "prepare for a meeting") that ULTRON runs on request.
 
 **Files and modules:** `src/server/skills/` (schema, store, runner), `skills` table, Skills screen (list, create, edit, enable/disable), brain integration.

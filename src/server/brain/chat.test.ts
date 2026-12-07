@@ -328,3 +328,90 @@ describe("write tools with approvals", () => {
     expect(events).toContainEqual({ type: "tool", name: "calendar_create_event", status: "refused", description: 'Add "Lunch"' });
   });
 });
+
+describe("skills", () => {
+  const readTool = (name: string) => ({
+    name,
+    description: name,
+    risk: "read" as const,
+    parameters: { type: "object" as const, properties: {} },
+    schema: z.object({}),
+    describe: () => name,
+    run: vi.fn(async () => ({ ok: name })),
+  });
+  const writeTool = {
+    name: "calendar_create_event",
+    description: "creates",
+    risk: "write" as const,
+    parameters: { type: "object" as const, properties: {} },
+    schema: z.object({}),
+    describe: () => "Add an event",
+    run: vi.fn(),
+  };
+  const skillList = [
+    {
+      id: "s1",
+      name: "Prepare for my next meeting",
+      description: "Meeting prep",
+      instructions: "Find the meeting, then add a prep block.",
+      triggers: ["prepare for my next meeting"],
+      allowedTools: ["calendar_list_events", "calendar_create_event"],
+      enabled: true,
+      lastRunAt: null,
+    },
+  ];
+  const registry = () => new ToolRegistry().register(readTool("calendar_list_events")).register(readTool("web_search")).register(writeTool);
+
+  it("a trigger phrase starts the skill and narrows the tools to its own", async () => {
+    const markRun = vi.fn(async () => undefined);
+    const { deps, provider, audits } = setup([[{ type: "text", delta: "Your next meeting is at 3." }]], registry());
+    deps.skills = { list: async () => skillList, markRun };
+    deps.approvals = { request: vi.fn() };
+    const events = await collect(runChatTurn(deps, { message: "Hey ULTRON, prepare for my next meeting" }));
+    expect(events).toContainEqual({ type: "skill", name: "Prepare for my next meeting" });
+    expect(provider.requests[0]?.tools?.map((t) => t.name).sort()).toEqual(["calendar_create_event", "calendar_list_events"]);
+    expect(provider.requests[0]?.system).toContain("Find the meeting, then add a prep block.");
+    expect(audits[0]).toMatchObject({ action: "skill.run", tool: "Prepare for my next meeting" });
+    expect(markRun).toHaveBeenCalledWith("s1");
+  });
+
+  it("a skill can't use a tool outside its list, and its write tools still need approval", async () => {
+    const request = vi.fn(async () => ({ id: "ap1" }) as never);
+    const { deps } = setup(
+      [
+        [
+          { type: "tool-call", call: { id: "c1", name: "web_search", args: {} } },
+          { type: "tool-call", call: { id: "c2", name: "calendar_create_event", args: {} } },
+        ],
+        [{ type: "text", delta: "Shall I add the prep block?" }],
+      ],
+      registry(),
+    );
+    deps.skills = { list: async () => skillList, markRun: async () => undefined };
+    deps.approvals = { request };
+    const events = await collect(runChatTurn(deps, { message: "prepare for my next meeting" }));
+    expect(events).toContainEqual({ type: "tool", name: "web_search", status: "refused" });
+    expect(writeTool.run).not.toHaveBeenCalled();
+    expect(events).toContainEqual(expect.objectContaining({ type: "approval", tool: "calendar_create_event" }));
+  });
+
+  it("the model can start a skill with start_skill, then only that skill's tools are offered", async () => {
+    const { deps, provider } = setup(
+      [[{ type: "tool-call", call: { id: "c1", name: "start_skill", args: { name: "Prepare for my next meeting" } } }], [{ type: "text", delta: "Starting meeting prep." }]],
+      registry(),
+    );
+    deps.skills = { list: async () => skillList, markRun: async () => undefined };
+    const events = await collect(runChatTurn(deps, { message: "help me get ready for what's next" }));
+    expect(provider.requests[0]?.tools?.map((t) => t.name)).toContain("start_skill");
+    expect(events).toContainEqual({ type: "skill", name: "Prepare for my next meeting" });
+    expect(provider.requests[1]?.tools?.map((t) => t.name)).toEqual(["calendar_list_events"]);
+  });
+
+  it("disabled skills never start and aren't offered", async () => {
+    const { deps, provider } = setup([[{ type: "text", delta: "ok" }]], registry());
+    deps.skills = { list: async () => skillList.map((s) => ({ ...s, enabled: false })), markRun: async () => undefined };
+    const events = await collect(runChatTurn(deps, { message: "prepare for my next meeting" }));
+    expect(events.some((e) => e.type === "skill")).toBe(false);
+    expect(provider.requests[0]?.tools?.map((t) => t.name)).not.toContain("start_skill");
+  });
+});

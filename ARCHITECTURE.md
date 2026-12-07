@@ -206,6 +206,15 @@ Daily briefing preparation and similar periodic work (M4+). Implemented with the
 
 Append-only table: timestamp, actor (owner / assistant / job), action, tool, arguments summary, outcome. No update or delete path in the application. Secrets and tokens are never written to it.
 
+### 3.10a Skills (built)
+
+`src/server/skills/` holds the store, the starters, validation and matching. The brain loads the enabled skills, waiting at most 6 s. A trigger phrase, or a `start_skill` call from the model, activates one skill per turn. Activation:
+- puts the owner's steps and the skill's input into the system prompt
+- swaps the turn's registry for `registry.restrictTo(skill.allowedTools)`, which narrows what can run and leaves each tool's risk level unchanged, so write tools still go through approvals
+- writes `skill.run` to the audit log
+
+Validation checks every allowed tool against the live registry and rejects `start_skill`.
+
 ### 3.11 Planned: profile, skills and channels (after M3)
 
 Design only; see [ROADMAP.md](ROADMAP.md#planned-additions-after-voice-and-memory).

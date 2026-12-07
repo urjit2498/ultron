@@ -4,7 +4,7 @@ import { BriefingButton, QuickCommandsPanel, WeatherChip } from "@/components/da
 import { loadConversation } from "@/server/brain/store";
 import { loadDashboard } from "@/server/dashboard/load";
 import { getVoice } from "@/server/voice";
-import { FeedPanel, MemoryPanel, StatusPanel, TodayPanel } from "./_dashboard/panels";
+import { FeedPanel, MemoryPanel, SkillsPanel, StatusPanel, TodayPanel } from "./_dashboard/panels";
 
 export const metadata = { title: "ULTRON" };
 
@@ -13,8 +13,11 @@ export const metadata = { title: "ULTRON" };
  * middle, feed, memory and systems on the right. Tablet: orb plus one column of panels. Phone: the
  * full-screen orb, with the panels as swipeable cards below it.
  */
-export default async function HomePage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
-  const requested = z.uuid().safeParse((await searchParams).c);
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ c?: string; say?: string }> }) {
+  const params = await searchParams;
+  const requested = z.uuid().safeParse(params.c);
+  // Pre-filled text from the Skills page "Run" button; the owner still taps Ask.
+  const say = typeof params.say === "string" ? params.say.slice(0, 120) : undefined;
   let conversation: { id: string; transcript: TranscriptEntry[] } | null = null;
   let loadError = false;
   try {
@@ -41,6 +44,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     <>
       <TodayPanel id={`today-${k}`} agenda={data.agenda} />
       <QuickCommandsPanel id={`commands-${k}`} />
+      <SkillsPanel id={`skills-${k}`} skills={data.skills} />
     </>
   );
   const right = (k: string) => (
@@ -70,6 +74,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           voiceEnabled={voiceEnabled}
           bottomLeft={<WeatherChip />}
           bottomRight={<BriefingButton />}
+          initialCompose={say}
         />
       </div>
 

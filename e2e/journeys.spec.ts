@@ -120,7 +120,7 @@ test("model errors are shown plainly, not as a broken screen", async ({ page }) 
   await expect(page.getByRole("alert").filter({ hasText: "The model is slow to respond" })).toBeVisible();
 });
 
-for (const path of ["/", "/activity", "/calls", "/meetings", "/reports", "/memory", "/settings", "/offline"]) {
+for (const path of ["/", "/activity", "/skills", "/calls", "/meetings", "/reports", "/memory", "/settings", "/offline"]) {
   test(`${path} renders without horizontal scrolling and has no serious accessibility issues`, async ({ page }) => {
     const response = await page.goto(path);
     expect(response?.status()).toBeLessThan(500);

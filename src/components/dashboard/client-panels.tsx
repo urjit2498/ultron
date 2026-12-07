@@ -91,3 +91,27 @@ export function BriefingButton() {
     </button>
   );
 }
+
+/** Runs a skill from the dashboard by asking ULTRON its trigger phrase. */
+export function SkillButton({ name, trigger }: { name: string; trigger: string | null }) {
+  return (
+    <button
+      type="button"
+      disabled={!trigger}
+      onClick={() => {
+        if (!trigger) return;
+        sendCommand({ kind: "ask", text: trigger });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }}
+      className="group flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-surface-2/60 px-3 py-2.5 text-left transition-colors hover:border-accent/50 hover:bg-accent-soft disabled:opacity-50"
+    >
+      <span className="min-w-0">
+        <span className="block truncate text-sm">{name}</span>
+        {trigger && <span className="block truncate text-[11px] text-muted">Say &ldquo;{trigger}&rdquo;</span>}
+      </span>
+      <span className="text-muted group-hover:text-accent-bright" aria-hidden="true">
+        ▸
+      </span>
+    </button>
+  );
+}

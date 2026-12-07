@@ -6,6 +6,8 @@ export type GeminiModels = Pick<GoogleGenAI["models"], "generateContent" | "gene
 
 export type GeminiConfig = {
   chatModel: string;
+  /** Tried once when the main model is overloaded (503/429/500). Optional. */
+  fallbackChatModel?: string;
   embeddingModel?: string;
   /** Output width for embeddings; must match the database column. */
   embeddingDimensions?: number;
@@ -80,17 +82,34 @@ function textOf(response: GenerateContentResponse): string {
   );
 }
 
+/** Google's "busy, try later" family: worth one retry on another model. */
+export function isOverloaded(error: unknown): boolean {
+  const status = (error as { status?: number })?.status;
+  return status === 503 || status === 429 || status === 500;
+}
+
 export function createGeminiProvider(models: GeminiModels, config: GeminiConfig): ModelProvider {
+  /** Runs `call` on the main model, and once on the fallback if the main one is overloaded. */
+  async function withFallback<T>(call: (model: string) => Promise<T>): Promise<T> {
+    try {
+      return await call(config.chatModel);
+    } catch (error) {
+      if (!config.fallbackChatModel || !isOverloaded(error)) throw error;
+      return call(config.fallbackChatModel);
+    }
+  }
+
   return {
     id: "gemini",
 
     async generate(request): Promise<GenerateResult> {
-      const response = await models.generateContent(toRequest(config.chatModel, request));
+      const response = await withFallback((model) => models.generateContent(toRequest(model, request)));
       return { text: textOf(response), toolCalls: toToolCalls(response) };
     },
 
     async *stream(request): AsyncIterable<StreamEvent> {
-      const chunks = await models.generateContentStream(toRequest(config.chatModel, request));
+      // Overload errors arrive when the stream opens, before any text, so retrying there is safe.
+      const chunks = await withFallback((model) => models.generateContentStream(toRequest(model, request)));
       for await (const chunk of chunks) {
         const text = textOf(chunk);
         if (text) yield { type: "text", delta: text };

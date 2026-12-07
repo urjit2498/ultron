@@ -1,4 +1,5 @@
 import type { Dashboard } from "@/server/dashboard/load";
+import { SkillButton } from "@/components/dashboard/client-panels";
 import { Panel, PanelEmpty } from "@/components/dashboard/Panel";
 
 const time = (local: string) => local.slice(11, 16);
@@ -147,6 +148,26 @@ export function StatusPanel({ statuses, usage, id }: { statuses: Dashboard["stat
             );
           })}
         </div>
+      )}
+    </Panel>
+  );
+}
+
+export function SkillsPanel({ skills, id }: { skills: Dashboard["skills"]; id: string }) {
+  return (
+    <Panel id={id} title="Skills" action={{ href: "/skills", label: "Manage" }}>
+      {!skills ? (
+        <PanelEmpty text="Skills are unavailable while the database is unreachable." />
+      ) : skills.length === 0 ? (
+        <PanelEmpty text="Create a routine ULTRON runs on a phrase, like “prepare for my next meeting”." action={{ href: "/skills", label: "New skill" }} />
+      ) : (
+        <ul className="space-y-2">
+          {skills.slice(0, 5).map((s) => (
+            <li key={s.id}>
+              <SkillButton name={s.name} trigger={s.trigger} />
+            </li>
+          ))}
+        </ul>
       )}
     </Panel>
   );

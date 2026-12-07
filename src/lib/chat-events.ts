@@ -6,6 +6,8 @@ export type ChatEvent =
   | { type: "tool"; name: string; status: "ran" | "failed" | "refused"; description?: string }
   /** A write action is waiting for the owner. Approve or reject via /api/approvals/:id. */
   | { type: "approval"; id: string; tool: string; description: string }
+  /** A skill started (by its trigger phrase or chosen by the model). */
+  | { type: "skill"; name: string }
   | { type: "error"; message: string }
   | { type: "done" };
 

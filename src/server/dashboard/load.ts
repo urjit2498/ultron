@@ -4,6 +4,7 @@ import { getDb } from "@/server/db/client";
 import { approvals, auditLog, memories } from "@/server/db/schema";
 import { loadAgenda, type Agenda } from "@/server/integrations/google-calendar/agenda";
 import { getConnectionStatuses, type ConnectionStatus } from "@/server/status/connections";
+import { dbSkillStore } from "@/server/skills/store";
 import { getSpendGuard } from "@/server/usage";
 import { toFeed, type ActivityItem } from "./activity";
 
@@ -14,6 +15,7 @@ export type Dashboard = {
   memory: { total: number; byCategory: { category: string; count: number }[]; recent: { id: string; content: string; category: string }[] } | null;
   statuses: ConnectionStatus[] | null;
   usage: { metric: string; label: string; used: number; limit: number }[] | null;
+  skills: { id: string; name: string; description: string; trigger: string | null }[] | null;
 };
 
 /** Gives up on a slow source after `ms` so one service never holds up Home. */
@@ -56,13 +58,17 @@ async function loadMemory(): Promise<Dashboard["memory"]> {
 }
 
 export async function loadDashboard(): Promise<Dashboard> {
-  const [agenda, feed, waiting, memory, statuses, usage] = await Promise.all([
+  const [agenda, feed, waiting, memory, statuses, usage, skills] = await Promise.all([
     within(loadAgenda(1), 3500),
     within(loadActivity(5), 3000),
     within(loadWaiting(), 3000),
     within(loadMemory(), 3000),
     within(getConnectionStatuses(), 3500),
     within(getSpendGuard().usage(), 3000),
+    within(
+      dbSkillStore.list().then((list) => list.filter((s) => s.enabled).map((s) => ({ id: s.id, name: s.name, description: s.description, trigger: s.triggers[0] ?? null }))),
+      3000,
+    ),
   ]);
-  return { agenda, feed, waiting, memory, statuses, usage };
+  return { agenda, feed, waiting, memory, statuses, usage, skills };
 }

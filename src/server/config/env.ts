@@ -20,6 +20,7 @@ const envSchema = z.object({
   // Model provider. Model ids are configuration, never code.
   ULTRON_MODEL_PROVIDER: z.preprocess((v) => (v === "" ? undefined : v), z.enum(["gemini"]).default("gemini")),
   ULTRON_CHAT_MODEL: z.string().min(1),
+  ULTRON_CHAT_FALLBACK_MODEL: optionalString,
   ULTRON_EMBEDDING_MODEL: optionalString,
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().min(1),
 

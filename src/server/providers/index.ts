@@ -18,6 +18,7 @@ export function getModelProvider(): ModelProvider {
       provider = meteredProvider(
         createGeminiProvider(new GoogleGenAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY }).models, {
           chatModel: env.ULTRON_CHAT_MODEL,
+          fallbackChatModel: env.ULTRON_CHAT_FALLBACK_MODEL,
           embeddingModel: env.ULTRON_EMBEDDING_MODEL,
           embeddingDimensions: EMBEDDING_DIMENSIONS,
         }),

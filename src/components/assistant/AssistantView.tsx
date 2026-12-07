@@ -21,6 +21,8 @@ type Props = {
   /** Bottom-bar slots beside the Talk pill (e.g. weather on the left, briefing on the right). */
   bottomLeft?: ReactNode;
   bottomRight?: ReactNode;
+  /** Text to pre-fill in the keyboard (e.g. a skill's trigger from the Skills page). Never sent automatically. */
+  initialCompose?: string;
 };
 
 /** Where the hands-free loop is. "off" means no session; typed questions still work. */
@@ -39,7 +41,7 @@ const HINT: Record<Phase, string> = {
   speaking: "Speaking · talk to interrupt",
 };
 
-export function AssistantView({ initialConversationId, initialTranscript = [], voiceEnabled = false, bottomLeft, bottomRight }: Props) {
+export function AssistantView({ initialConversationId, initialTranscript = [], voiceEnabled = false, bottomLeft, bottomRight, initialCompose }: Props) {
   const [phase, setPhase] = useState<Phase>("off");
   const [error, setError] = useState<string | null>(null);
   const [youSaid, setYouSaid] = useState<string | null>(null);
@@ -48,8 +50,8 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
   const [activity, setActivity] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>(initialTranscript);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [typed, setTyped] = useState("");
+  const [keyboardOpen, setKeyboardOpen] = useState(!!initialCompose);
+  const [typed, setTyped] = useState(initialCompose ?? "");
   const [approval, setApproval] = useState<{ id: string; description: string } | null>(null);
   const approvalRef = useRef<{ id: string; description: string } | null>(null);
 
@@ -125,6 +127,7 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
             if (turn !== turnRef.current) break;
             if (event.type === "conversation") conversationRef.current = event.id;
             else if (event.type === "tool") setActivity(event.status === "ran" ? (event.description ?? null) : null);
+            else if (event.type === "skill") setActivity(`Running skill: ${event.name}`);
             else if (event.type === "approval") {
               approvalRef.current = { id: event.id, description: event.description };
               setApproval(approvalRef.current);
