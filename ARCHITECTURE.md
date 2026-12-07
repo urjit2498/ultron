@@ -168,12 +168,21 @@ Migrations are versioned in the repo.
 - Server-only variables are never prefixed `NEXT_PUBLIC_`. No secret is needed in the browser.
 - See [.env.example](.env.example) for the full list.
 
-## 7. Decisions still open
+## 7. Decisions
 
-- Hosting target (e.g. Vercel + managed Postgres such as Neon/Supabase, or a single VPS).
-- Auth library (Auth.js vs. a minimal custom OAuth flow).
-- ORM/migration tool (e.g. Drizzle vs. Prisma).
-- Embedding model and vector dimension.
-- ElevenLabs streaming approach (WebSocket vs. HTTP chunked) for low-latency voice.
+### Decided (2026-12-07, for M1)
 
-Each will be decided, with a reason, before the milestone that needs it, and recorded here.
+| Decision | Choice | Reason |
+| --- | --- | --- |
+| Hosting | Vercel | Native Next.js hosting, built-in cron for scheduled jobs, no servers to run. |
+| Database | Neon Postgres with `pgvector` | Managed serverless Postgres; `pgvector` keeps memory search in the same database. |
+| Auth library | Auth.js (Google provider) | Maintained OAuth/session handling for Next.js; the allowlist check runs in its sign-in callback. |
+| ORM / migrations | Drizzle ORM + drizzle-kit | Thin, typed SQL layer with versioned SQL migrations and first-class `pgvector` support. |
+| Embeddings | Gemini embeddings via the provider interface | Same vendor key as chat in M1. The model id and vector dimension are configuration, fixed per database. |
+
+### Still open
+
+- ElevenLabs streaming approach (WebSocket vs. HTTP chunked) for low-latency voice — decided at M2 start.
+- YouTube transcript source — decided at M5 start.
+
+Each open item will be decided, with a reason, before the milestone that needs it, and recorded here.

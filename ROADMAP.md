@@ -19,7 +19,7 @@ Milestones are ordered so that every one ships something usable and builds on th
 - `.github/workflows/ci.yml`
 
 **Dependencies (justified at install time)**
-Next.js, React, TypeScript, Tailwind CSS; Google Gen AI SDK; an auth library; Postgres driver + ORM/migrations; a schema validator (e.g. Zod); Vitest + Testing Library; Playwright for end-to-end tests.
+Next.js, React, TypeScript, Tailwind CSS; Google Gen AI SDK; Auth.js; Neon serverless Postgres driver + Drizzle ORM/drizzle-kit; Zod for validation; Vitest + Testing Library; Playwright for end-to-end tests. Hosting: Vercel.
 
 **Implementation requirements**
 - Google sign-in; only `ALLOWED_GOOGLE_ACCOUNT` can sign in. All API routes reject unauthenticated or non-allowlisted requests.

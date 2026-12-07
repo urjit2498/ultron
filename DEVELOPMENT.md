@@ -5,7 +5,7 @@
 ## Prerequisites (from M1)
 
 - Node.js LTS and a package manager (npm unless decided otherwise in M1)
-- PostgreSQL 15+ with the `pgvector` extension (local install or a managed instance)
+- A Neon Postgres database with the `pgvector` extension enabled (decided stack: Vercel + Neon, Auth.js, Drizzle — see [ARCHITECTURE.md §7](ARCHITECTURE.md#7-decisions))
 - A Google Cloud project with an OAuth client and the Generative Language, Calendar and YouTube Data APIs enabled as each milestone needs them
 - An ElevenLabs account (from M2)
 
