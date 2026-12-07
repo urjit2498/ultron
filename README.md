@@ -4,34 +4,39 @@ ULTRON is a personal, voice-first AI assistant for a single owner, in the spirit
 
 ## Status
 
-**Pre-development.** The repository was empty when it was audited on 2026-12-07 (no commits, code, config or dependencies), and it now holds documentation only. No application code has been written, no dependencies are installed, and none of the features described below work yet.
+**Milestone 1 (Foundation) — built, not yet deployed.** It has not been run against real Google, Gemini or Neon credentials yet.
 
-| Area | State |
-| --- | --- |
-| Architecture | Proposed — see [ARCHITECTURE.md](ARCHITECTURE.md) |
-| Roadmap | Proposed — see [ROADMAP.md](ROADMAP.md) |
-| Application code | Not started (awaiting owner approval) |
-| CI / deployment | Not configured |
+What works in M1:
 
-## Planned stack
+- Google sign-in limited to one allowlisted account; every page and API route checks it.
+- Responsive shell: nav rail on tablet/desktop, bottom bar on phones; installable as a PWA (manifest + icon).
+- Text chat with streamed replies from Gemini, persisted to Postgres; the last conversation is restored on reload.
+- A provider interface (`generate` / `stream` / `embed`) with a Gemini adapter; the model id comes from configuration.
+- Tool registry with risk levels (`read` / `write` / `sensitive`); one `read` tool (current date/time). Only `read` tools are offered to the model until the approval flow ships.
+- Append-only audit log for sign-ins, chat turns and tool calls.
+- Settings shows real connection status (live database check; other services report "key set" or "not configured", never a fake "connected").
+- Start-up environment validation; CI for lint, typecheck, tests, build and a client-bundle secret scan.
 
-These are decisions, not installed software. They become real in Milestone 1.
+Not yet built: voice (M2), memory (M3), calendar (M4), YouTube and reports (M5), production hardening (M6). Those screens show empty states. See [ROADMAP.md](ROADMAP.md).
 
-- **App:** one TypeScript Next.js web app (App Router), installable as a PWA on desktop, tablet and phone.
-- **UI:** React + Tailwind CSS. Dark theme (`#0A0A0B` background), red accent (`#E5243B`), animated orb that shows assistant state.
-- **Brain:** a server-only module that owns reasoning, memory, tool calls and permissions.
-- **AI models:** behind a provider interface. Google Gemini first; Anthropic Claude as a second adapter. Model ids live in configuration.
-- **Voice:** ElevenLabs for speech-to-text and text-to-speech.
-- **Data:** PostgreSQL with the `pgvector` extension.
-- **Auth:** Google sign-in, restricted to one allowlisted account.
-- **Integrations:** Google Calendar, YouTube Data API.
+## Stack
+
+- **App:** TypeScript Next.js 16 (App Router), React 19, Tailwind CSS 4. Hosted on Vercel.
+- **Brain:** server-only modules in `src/server/` own reasoning, tools and permissions.
+- **AI models:** behind `ModelProvider`; Gemini now, Claude as a later adapter.
+- **Data:** Neon Postgres via Drizzle ORM; `pgvector` from M3.
+- **Auth:** Auth.js v5 with Google.
+
+## Getting started
+
+See [DEVELOPMENT.md](DEVELOPMENT.md) for prerequisites, environment variables and scripts.
 
 ## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — modules, boundaries, data model, security model.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — modules, boundaries, data model, security model, decisions.
 - [ROADMAP.md](ROADMAP.md) — milestones M1–M6 with acceptance criteria.
-- [DEVELOPMENT.md](DEVELOPMENT.md) — conventions, environment variables, how to work on the repo.
-- [.env.example](.env.example) — the environment variables the app will need (names only).
+- [DEVELOPMENT.md](DEVELOPMENT.md) — setup, conventions, dependencies and why.
+- [.env.example](.env.example) — environment variable names (no values).
 
 ## Security
 

@@ -1,6 +1,6 @@
 # ULTRON Architecture
 
-> **Status: proposed.** Nothing in this document is implemented yet. It records the decisions that Milestone 1 will build on. When a part is built, its section will say so.
+> **Status:** M1 is built: client app shell, API layer, brain (text chat), provider interface + Gemini adapter, tool registry, audit log, auth and the initial schema. Voice (§3.5), memory (§3.6), integrations (§3.8) and scheduled jobs (§3.9) are still design only. In M1 the brain offers only `read` tools to the model; the write/sensitive approval flow ships with the first write tool in M4.
 
 ## 1. Goals and constraints
 

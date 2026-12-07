@@ -1,6 +1,8 @@
 # ULTRON Roadmap
 
-> **Status:** no milestone has started. Each milestone begins only after the owner approves it.
+> **Status:** M1 built on branch `claude/m1-foundation` (see its PR for what was tested); M2–M6 not started. Each milestone begins only after the owner approves it.
+>
+> M1 gaps carried forward: Playwright end-to-end tests and a service worker for an offline shell are not in M1 yet; they are the first items of M2.
 
 Milestones are ordered so that every one ships something usable and builds on the previous one. Module paths refer to the layout in [ARCHITECTURE.md](ARCHITECTURE.md#3-modules).
 

@@ -1,0 +1,208 @@
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import type { AuditEntry } from "@/server/audit/log";
+import type { GenerateRequest, ModelProvider, StreamEvent } from "@/server/providers/types";
+import { currentDateTimeTool } from "@/server/tools/builtin/current-datetime";
+import { ToolRegistry } from "@/server/tools/registry";
+import { ConversationNotFoundError, runChatTurn, type BrainDeps, type ChatEvent } from "./chat";
+import type { ConversationStore, StoredMessage } from "./store";
+
+function memoryStore(): ConversationStore & { rows: Map<string, StoredMessage[]> } {
+  const rows = new Map<string, StoredMessage[]>();
+  let n = 0;
+  return {
+    rows,
+    async createConversation() {
+      const id = `conv-${++n}`;
+      rows.set(id, []);
+      return id;
+    },
+    async conversationExists(id) {
+      return rows.has(id);
+    },
+    async appendMessage(id, role, content) {
+      rows.get(id)?.push({ id: `m-${++n}`, role, content, createdAt: new Date() });
+    },
+    async recentMessages(id, limit) {
+      return (rows.get(id) ?? []).slice(-limit);
+    },
+  };
+}
+
+/** A provider that plays back one scripted list of events per call. */
+function scriptedProvider(script: StreamEvent[][]): ModelProvider & { requests: GenerateRequest[] } {
+  const requests: GenerateRequest[] = [];
+  return {
+    id: "fake",
+    requests,
+    async generate() {
+      throw new Error("not used");
+    },
+    async *stream(request) {
+      requests.push(structuredClone({ ...request, signal: undefined }));
+      const events = script[requests.length - 1];
+      if (!events) throw new Error("unexpected extra model call");
+      for (const event of events) yield event;
+    },
+    async embed() {
+      return [];
+    },
+  };
+}
+
+function setup(script: StreamEvent[][], registry = new ToolRegistry().register(currentDateTimeTool(() => new Date("2026-12-07T08:00:00Z")))) {
+  const audits: AuditEntry[] = [];
+  const deps: BrainDeps = {
+    provider: scriptedProvider(script),
+    registry,
+    store: memoryStore(),
+    audit: async (entry) => void audits.push(entry),
+  };
+  return { deps, audits, provider: deps.provider as ReturnType<typeof scriptedProvider>, store: deps.store as ReturnType<typeof memoryStore> };
+}
+
+async function collect(gen: AsyncGenerator<ChatEvent>) {
+  const events: ChatEvent[] = [];
+  for await (const e of gen) events.push(e);
+  return events;
+}
+
+describe("runChatTurn", () => {
+  it("creates a conversation, streams text and persists both messages", async () => {
+    const { deps, store, audits } = setup([[{ type: "text", delta: "Hi " }, { type: "text", delta: "there" }, { type: "done" }]]);
+    const events = await collect(runChatTurn(deps, { message: "hello" }));
+
+    expect(events).toEqual([
+      { type: "conversation", id: "conv-1" },
+      { type: "text", delta: "Hi " },
+      { type: "text", delta: "there" },
+      { type: "done" },
+    ]);
+    expect(store.rows.get("conv-1")?.map((m) => [m.role, m.content])).toEqual([
+      ["user", "hello"],
+      ["assistant", "Hi there"],
+    ]);
+    expect(audits).toEqual([{ actor: "assistant", action: "chat.turn", outcome: "success" }]);
+  });
+
+  it("continues an existing conversation with its history", async () => {
+    const { deps, provider } = setup([[{ type: "text", delta: "one" }], [{ type: "text", delta: "two" }]]);
+    await collect(runChatTurn(deps, { message: "first" }));
+    await collect(runChatTurn(deps, { conversationId: "conv-1", message: "second" }));
+    expect(provider.requests[1]?.messages).toEqual([
+      { role: "user", content: "first" },
+      { role: "assistant", content: "one" },
+      { role: "user", content: "second" },
+    ]);
+  });
+
+  it("throws for an unknown conversation id", async () => {
+    const { deps } = setup([]);
+    await expect(collect(runChatTurn(deps, { conversationId: "missing", message: "x" }))).rejects.toBeInstanceOf(ConversationNotFoundError);
+  });
+
+  it("offers only read tools, runs them, and feeds the result back", async () => {
+    const registry = new ToolRegistry()
+      .register(currentDateTimeTool(() => new Date("2026-12-07T08:00:00Z")))
+      .register({
+        name: "create_event",
+        description: "creates",
+        risk: "write",
+        parameters: { type: "object", properties: {} },
+        schema: z.object({}),
+        describe: () => "Create an event",
+        run: vi.fn(),
+      });
+    const { deps, provider, audits } = setup(
+      [
+        [{ type: "tool-call", call: { id: "c1", name: "get_current_datetime", args: {} } }, { type: "done" }],
+        [{ type: "text", delta: "It is 08:00 UTC." }, { type: "done" }],
+      ],
+      registry,
+    );
+
+    const events = await collect(runChatTurn(deps, { message: "what time is it?" }));
+
+    expect(provider.requests[0]?.tools?.map((t) => t.name)).toEqual(["get_current_datetime"]);
+    expect(events).toContainEqual({ type: "tool", name: "get_current_datetime", status: "ran", description: "Read the current time (UTC)" });
+    const toolMessage = provider.requests[1]?.messages.find((m) => m.role === "tool");
+    expect(toolMessage).toMatchObject({ role: "tool", toolCallId: "c1", result: { iso: "2026-12-07T08:00:00.000Z" } });
+    expect(audits.map((a) => [a.action, a.outcome])).toEqual([
+      ["tool.call", "success"],
+      ["chat.turn", "success"],
+    ]);
+  });
+
+  it("never runs a write tool the model asks for, even if not offered", async () => {
+    const run = vi.fn();
+    const registry = new ToolRegistry().register({
+      name: "create_event",
+      description: "creates",
+      risk: "write",
+      parameters: { type: "object", properties: {} },
+      schema: z.object({}),
+      describe: () => "Create an event",
+      run,
+    });
+    const { deps, audits } = setup(
+      [[{ type: "tool-call", call: { id: "c1", name: "create_event", args: {} } }], [{ type: "text", delta: "I can't do that yet." }]],
+      registry,
+    );
+    const events = await collect(runChatTurn(deps, { message: "book lunch" }));
+    expect(run).not.toHaveBeenCalled();
+    expect(events).toContainEqual({ type: "tool", name: "create_event", status: "refused", description: "Create an event" });
+    expect(audits[0]).toMatchObject({ action: "tool.call", outcome: "denied" });
+  });
+
+  it("refuses unknown tools and reports tool failures without crashing", async () => {
+    const registry = new ToolRegistry().register({
+      name: "flaky",
+      description: "fails",
+      risk: "read",
+      parameters: { type: "object", properties: {} },
+      schema: z.object({}),
+      describe: () => "Flaky read",
+      run: async () => {
+        throw new Error("boom");
+      },
+    });
+    const { deps } = setup(
+      [
+        [
+          { type: "tool-call", call: { id: "c1", name: "does_not_exist", args: {} } },
+          { type: "tool-call", call: { id: "c2", name: "flaky", args: {} } },
+        ],
+        [{ type: "text", delta: "ok" }],
+      ],
+      registry,
+    );
+    const events = await collect(runChatTurn(deps, { message: "x" }));
+    expect(events).toContainEqual({ type: "tool", name: "does_not_exist", status: "refused" });
+    expect(events).toContainEqual({ type: "tool", name: "flaky", status: "failed", description: "Flaky read" });
+    expect(events.at(-1)).toEqual({ type: "done" });
+  });
+
+  it("stops offering tools after the round limit so the model must answer", async () => {
+    const call: StreamEvent = { type: "tool-call", call: { id: "c", name: "get_current_datetime", args: {} } };
+    const { deps, provider } = setup([[call], [call], [call], [{ type: "text", delta: "final" }]]);
+    const events = await collect(runChatTurn(deps, { message: "loop" }));
+    expect(provider.requests).toHaveLength(4);
+    expect(provider.requests[3]?.tools).toEqual([]);
+    expect(events.at(-1)).toEqual({ type: "done" });
+  });
+
+  it("saves partial text, audits the failure and emits a safe error when the model fails", async () => {
+    const { deps, store, audits } = setup([]);
+    deps.provider = {
+      ...deps.provider,
+      async *stream() {
+        yield { type: "text", delta: "partial" };
+        throw new Error("upstream 500");
+      },
+    };
+    const events = await collect(runChatTurn(deps, { message: "x" }));
+    expect(events.at(-1)).toEqual({ type: "error", message: "ULTRON couldn't reach the model. Try again." });
+    expect(store.rows.get("conv-1")?.at(-1)).toMatchObject({ role: "assistant", content: "partial" });
+    expect(audits).toEqual([{ actor: "assistant", action: "chat.turn", outcome: "failure", summary: "Error: upstream 500" }]);
+  });
+});

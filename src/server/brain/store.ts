@@ -1,0 +1,60 @@
+import "server-only";
+import { asc, desc, eq } from "drizzle-orm";
+import { getDb } from "@/server/db/client";
+import { conversations, messages } from "@/server/db/schema";
+
+export type StoredMessage = { id: string; role: "user" | "assistant"; content: string; createdAt: Date };
+
+export interface ConversationStore {
+  createConversation(title: string): Promise<string>;
+  conversationExists(id: string): Promise<boolean>;
+  appendMessage(conversationId: string, role: StoredMessage["role"], content: string): Promise<void>;
+  /** Most recent messages, returned oldest first. */
+  recentMessages(conversationId: string, limit: number): Promise<StoredMessage[]>;
+}
+
+export const dbConversationStore: ConversationStore = {
+  async createConversation(title) {
+    const [row] = await getDb().insert(conversations).values({ title }).returning({ id: conversations.id });
+    if (!row) throw new Error("Failed to create conversation");
+    return row.id;
+  },
+
+  async conversationExists(id) {
+    const rows = await getDb().select({ id: conversations.id }).from(conversations).where(eq(conversations.id, id)).limit(1);
+    return rows.length > 0;
+  },
+
+  async appendMessage(conversationId, role, content) {
+    const db = getDb();
+    await db.insert(messages).values({ conversationId, role, content });
+    await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, conversationId));
+  },
+
+  async recentMessages(conversationId, limit) {
+    const rows = await getDb()
+      .select({ id: messages.id, role: messages.role, content: messages.content, createdAt: messages.createdAt })
+      .from(messages)
+      .where(eq(messages.conversationId, conversationId))
+      .orderBy(desc(messages.createdAt))
+      .limit(limit);
+    return rows.reverse();
+  },
+};
+
+/** The most recently active conversation with its messages, for restoring the Home screen. */
+export async function latestConversation(limit = 50): Promise<{ id: string; messages: StoredMessage[] } | null> {
+  const [latest] = await getDb()
+    .select({ id: conversations.id })
+    .from(conversations)
+    .orderBy(desc(conversations.updatedAt))
+    .limit(1);
+  if (!latest) return null;
+  const rows = await getDb()
+    .select({ id: messages.id, role: messages.role, content: messages.content, createdAt: messages.createdAt })
+    .from(messages)
+    .where(eq(messages.conversationId, latest.id))
+    .orderBy(asc(messages.createdAt))
+    .limit(limit);
+  return { id: latest.id, messages: rows };
+}
