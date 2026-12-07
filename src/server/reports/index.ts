@@ -3,25 +3,25 @@ import { and, eq, gte } from "drizzle-orm";
 import { addDays, DEFAULT_TIME_ZONE, dayRange, localDate } from "@/lib/time";
 import { getDb } from "@/server/db/client";
 import { conversations, memories } from "@/server/db/schema";
-import { getCalendarAccess } from "@/server/integrations/google-calendar";
-import { connectionState } from "@/server/integrations/google/connection";
+import { getCalendarHub } from "@/server/calendars";
 import type { ModelProvider } from "@/server/providers/types";
 import { getSetting } from "@/server/settings/store";
 import { createBriefingService, type BriefingFacts } from "./briefing";
 import { dbReportStore } from "./store";
 
 async function gather(): Promise<BriefingFacts> {
-  const connected = (await connectionState("google_calendar").catch(() => null))?.state === "connected";
-  const calendar = getCalendarAccess();
-  const timeZone = connected ? await calendar.timeZone().catch(() => DEFAULT_TIME_ZONE) : DEFAULT_TIME_ZONE;
+  const hub = getCalendarHub();
+  const connected = (await hub.sources().catch(() => [])).some((s) => s.enabled);
+  const timeZone = connected ? await hub.timeZone().catch(() => DEFAULT_TIME_ZONE) : DEFAULT_TIME_ZONE;
   const date = localDate(new Date(), timeZone);
 
   let agenda: BriefingFacts["agenda"] = null;
   let tomorrow: BriefingFacts["tomorrow"] = null;
   if (connected) {
     try {
-      agenda = (await calendar.client.listEvents(dayRange(date, timeZone), timeZone)).map(({ title, start, end, allDay, location }) => ({ title, start, end, allDay, location }));
-      tomorrow = (await calendar.client.listEvents(dayRange(addDays(date, 1), timeZone), timeZone)).map(({ title, start, allDay }) => ({ title, start, allDay }));
+      // Each event names its calendar, so the brief can say "Work: Standup at 10".
+      agenda = (await hub.events(dayRange(date, timeZone), timeZone)).events.map(({ title, calendar, start, end, allDay, location }) => ({ title: `${calendar}: ${title}`, start, end, allDay, location }));
+      tomorrow = (await hub.events(dayRange(addDays(date, 1), timeZone), timeZone)).events.map(({ title, calendar, start, allDay }) => ({ title: `${calendar}: ${title}`, start, allDay }));
     } catch {
       agenda = tomorrow = null;
     }

@@ -30,8 +30,9 @@ export function buildAuthUrl({ clientId, redirectUri, scopes, state }: { clientI
     scope: scopes.join(" "),
     access_type: "offline",
     include_granted_scopes: "true",
-    // Always ask, so Google returns a refresh token even on a repeat connection.
-    prompt: "consent",
+    // Let the owner pick which Google account (work or personal), and always ask for consent so Google
+    // returns a refresh token even on a repeat connection.
+    prompt: "select_account consent",
     state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;

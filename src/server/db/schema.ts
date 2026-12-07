@@ -170,3 +170,39 @@ export const skills = pgTable("skills", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Google accounts connected for calendars (separate from app sign-in). Each holds its own encrypted tokens. */
+export const googleAccounts = pgTable("google_accounts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  label: text("label").notNull(),
+  status: connectionStatus("status").notNull().default("connected"),
+  scopes: text("scopes").array().notNull().default([]),
+  encryptedTokens: text("encrypted_tokens").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const calendarSourceKind = pgEnum("calendar_source_kind", ["google", "ics"]);
+
+/**
+ * Every calendar ULTRON reads: a Google calendar (own or shared into a connected account) or a private
+ * iCal link (read-only; the URL is stored encrypted).
+ */
+export const calendarSources = pgTable(
+  "calendar_sources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: calendarSourceKind("kind").notNull(),
+    accountId: uuid("account_id").references(() => googleAccounts.id, { onDelete: "cascade" }),
+    calendarId: text("calendar_id"),
+    encryptedUrl: text("encrypted_url"),
+    label: text("label").notNull(),
+    color: text("color").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    canWrite: boolean("can_write").notNull().default(false),
+    isDefault: boolean("is_default").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("calendar_sources_account_calendar_idx").on(t.accountId, t.calendarId)],
+);

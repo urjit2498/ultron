@@ -1,5 +1,5 @@
 import { getGeoProvider } from "@/server/geo";
-import { getCalendarAccess } from "@/server/integrations/google-calendar";
+import { getCalendarHub } from "@/server/calendars";
 import { createYouTubeClient } from "@/server/integrations/youtube/client";
 import { dbReportStore, dbVideoStore, getBriefingService } from "@/server/reports";
 import type { MemoryService } from "@/server/memory/service";
@@ -20,12 +20,8 @@ export function createToolRegistry(provider: ModelProvider, memory?: MemoryServi
     .register(travelTool(geo))
     .register(webSearchTool(provider));
   if (memory) registry.register(rememberTool(memory)).register(recallTool(memory));
-  const calendar = getCalendarAccess();
-  registry
-    .register(listEventsTool(calendar))
-    .register(findFreeTimeTool(calendar))
-    .register(createEventTool(calendar, calendar.requireWrite))
-    .register(moveEventTool(calendar, calendar.requireWrite));
+  const calendar = getCalendarHub();
+  registry.register(listEventsTool(calendar)).register(findFreeTimeTool(calendar)).register(createEventTool(calendar)).register(moveEventTool(calendar));
   const youtube = process.env.YOUTUBE_API_KEY ? createYouTubeClient(process.env.YOUTUBE_API_KEY) : null;
   registry
     .register(youtubeSearchTool(youtube))
