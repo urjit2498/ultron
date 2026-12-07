@@ -45,9 +45,9 @@ export async function getConnectionStatuses(env: Record<string, string | undefin
   );
 
   statuses.push(
-    present(env.ELEVENLABS_API_KEY) && present(env.ELEVENLABS_VOICE_ID)
-      ? { id: "elevenlabs", name: "ElevenLabs voice", state: "configured", detail: "Key set · voice arrives in M2" }
-      : { id: "elevenlabs", name: "ElevenLabs voice", state: "not-configured", detail: "Voice arrives in M2" },
+    present(env.ELEVENLABS_API_KEY) && present(env.ELEVENLABS_VOICE_ID) && present(env.ELEVENLABS_TTS_MODEL) && present(env.ELEVENLABS_STT_MODEL)
+      ? { id: "elevenlabs", name: "ElevenLabs voice", state: "configured", detail: `Key set · speech ${env.ELEVENLABS_TTS_MODEL}, transcription ${env.ELEVENLABS_STT_MODEL}` }
+      : { id: "elevenlabs", name: "ElevenLabs voice", state: "not-configured", detail: "Needs ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID, ELEVENLABS_TTS_MODEL and ELEVENLABS_STT_MODEL" },
   );
 
   statuses.push(

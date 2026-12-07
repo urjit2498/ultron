@@ -42,7 +42,9 @@ The server validates the environment when it starts (`src/instrumentation.ts` â†
 | `DATABASE_URL` | Neon Postgres | M1 |
 | `AUTH_SECRET` | Session encryption (â‰¥ 32 chars) | M1 |
 | `ULTRON_EMBEDDING_MODEL` | Embeddings | M3 |
-| `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | Voice | M2 |
+| `ELEVENLABS_API_KEY` | Voice. Needs the Text to Speech, Speech to Text and Voices (read) permissions | M2 |
+| `ELEVENLABS_VOICE_ID` | Default voice (George); the owner can change it in Settings | M2 |
+| `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_STT_MODEL` | ElevenLabs model ids for speech and transcription | M2 |
 | `TOKEN_ENCRYPTION_KEY` | OAuth tokens at rest (32 bytes, base64) | M4 |
 | `YOUTUBE_API_KEY` | YouTube Data API | M5 |
 
@@ -67,7 +69,7 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, tests and a secret-free bu
 ```
 src/
   app/                  routes: (app)/ pages behind sign-in, signin/, api/chat, api/auth
-  components/           client UI: orb, shell (nav rail / bottom bar), chat, empty states
+  components/           client UI: orb, shell (nav rail / bottom bar), chat, voice engine, settings, empty states
   lib/chat-events.ts    event types + NDJSON reader shared by server and client
   server/               server-only (each module imports "server-only")
     config/env.ts       env validation
@@ -78,6 +80,8 @@ src/
     tools/              registry with risk levels + built-in tools
     audit/              append-only audit writer
     status/             real connection status for Settings
+    voice/              ElevenLabs speech-to-text / text-to-speech client and limits
+    settings/           validated owner preferences (e.g. chosen voice)
 drizzle/                SQL migrations (generated + custom)
 ```
 
@@ -106,7 +110,7 @@ Development:
 | `vitest`, `jsdom`, `@testing-library/react` | Unit/integration tests and component tests for the orb. |
 | `@types/node`, `@types/react`, `@types/react-dom` | Type definitions. |
 
-No other dependencies. Icons are inline SVG; fonts come from `next/font` (Geist).
+No other dependencies. Icons are inline SVG; fonts come from `next/font` (Geist). M2 voice adds none: ElevenLabs is called over plain `fetch` from `src/server/voice/elevenlabs.ts`, and the browser uses the built-in MediaRecorder and Web Audio APIs.
 
 ## Conventions
 

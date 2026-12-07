@@ -1,4 +1,4 @@
-import type { Content, FunctionCall, GenerateContentParameters, GenerateContentResponse, GoogleGenAI } from "@google/genai";
+import type { Content, GenerateContentParameters, GenerateContentResponse, GoogleGenAI, Part } from "@google/genai";
 import type { ChatMessage, GenerateRequest, GenerateResult, ModelProvider, StreamEvent, ToolCall } from "../types";
 
 /** The subset of the Gemini SDK this adapter uses; injectable for tests. */
@@ -19,7 +19,13 @@ export function toGeminiContents(messages: ChatMessage[]): Content[] {
           role: "model",
           parts: [
             ...(message.content ? [{ text: message.content }] : []),
-            ...(message.toolCalls ?? []).map((call) => ({ functionCall: { id: call.id, name: call.name, args: call.args } })),
+            ...(message.toolCalls ?? []).map(
+              (call): Part => ({
+                functionCall: { id: call.id, name: call.name, args: call.args },
+                // Gemini 3 rejects a replayed function call without the signature it was issued with.
+                ...(call.providerData?.thoughtSignature ? { thoughtSignature: call.providerData.thoughtSignature } : {}),
+              }),
+            ),
           ],
         };
       case "tool":
@@ -47,10 +53,20 @@ function toRequest(model: string, request: GenerateRequest): GenerateContentPara
 
 let fallbackIds = 0;
 
-function toToolCalls(calls: FunctionCall[] | undefined): ToolCall[] {
-  return (calls ?? [])
-    .filter((call): call is FunctionCall & { name: string } => typeof call.name === "string")
-    .map((call) => ({ id: call.id ?? `call_${++fallbackIds}`, name: call.name, args: call.args ?? {} }));
+/** Reads function calls from the response parts (not `response.functionCalls`) to keep thought signatures. */
+function toToolCalls(response: GenerateContentResponse): ToolCall[] {
+  const calls: ToolCall[] = [];
+  for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+    const call = part.functionCall;
+    if (!call || typeof call.name !== "string") continue;
+    calls.push({
+      id: call.id ?? `call_${++fallbackIds}`,
+      name: call.name,
+      args: call.args ?? {},
+      ...(part.thoughtSignature ? { providerData: { thoughtSignature: part.thoughtSignature } } : {}),
+    });
+  }
+  return calls;
 }
 
 function textOf(response: GenerateContentResponse): string {
@@ -67,7 +83,7 @@ export function createGeminiProvider(models: GeminiModels, config: GeminiConfig)
 
     async generate(request): Promise<GenerateResult> {
       const response = await models.generateContent(toRequest(config.chatModel, request));
-      return { text: textOf(response), toolCalls: toToolCalls(response.functionCalls) };
+      return { text: textOf(response), toolCalls: toToolCalls(response) };
     },
 
     async *stream(request): AsyncIterable<StreamEvent> {
@@ -75,7 +91,7 @@ export function createGeminiProvider(models: GeminiModels, config: GeminiConfig)
       for await (const chunk of chunks) {
         const text = textOf(chunk);
         if (text) yield { type: "text", delta: text };
-        for (const call of toToolCalls(chunk.functionCalls)) yield { type: "tool-call", call };
+        for (const call of toToolCalls(chunk)) yield { type: "tool-call", call };
       }
       yield { type: "done" };
     },

@@ -4,6 +4,8 @@ export type ToolCall = {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  /** Opaque provider data that must be echoed back with the call (e.g. Gemini thought signatures). */
+  providerData?: Record<string, string>;
 };
 
 export type ChatMessage =

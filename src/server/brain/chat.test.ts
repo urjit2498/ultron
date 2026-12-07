@@ -7,11 +7,13 @@ import { ToolRegistry } from "@/server/tools/registry";
 import { ConversationNotFoundError, runChatTurn, type BrainDeps, type ChatEvent } from "./chat";
 import type { ConversationStore, StoredMessage } from "./store";
 
-function memoryStore(): ConversationStore & { rows: Map<string, StoredMessage[]> } {
+function memoryStore(): ConversationStore & { rows: Map<string, StoredMessage[]>; modes: string[] } {
   const rows = new Map<string, StoredMessage[]>();
+  const modes: string[] = [];
   let n = 0;
   return {
     rows,
+    modes,
     async createConversation() {
       const id = `conv-${++n}`;
       rows.set(id, []);
@@ -20,7 +22,8 @@ function memoryStore(): ConversationStore & { rows: Map<string, StoredMessage[]>
     async conversationExists(id) {
       return rows.has(id);
     },
-    async appendMessage(id, role, content) {
+    async appendMessage(id, role, content, inputMode) {
+      modes.push(inputMode);
       rows.get(id)?.push({ id: `m-${++n}`, role, content, createdAt: new Date() });
     },
     async recentMessages(id, limit) {
@@ -83,6 +86,20 @@ describe("runChatTurn", () => {
       ["assistant", "Hi there"],
     ]);
     expect(audits).toEqual([{ actor: "assistant", action: "chat.turn", outcome: "success" }]);
+  });
+
+  it("records spoken turns and asks for a short, speakable reply", async () => {
+    const { deps, provider, store } = setup([[{ type: "text", delta: "Eight thirty." }]]);
+    await collect(runChatTurn(deps, { message: "time?", inputMode: "voice" }));
+    expect(provider.requests[0]?.system).toMatch(/read aloud/);
+    expect(store.modes).toEqual(["voice", "voice"]);
+  });
+
+  it("uses the text prompt for typed turns", async () => {
+    const { deps, provider, store } = setup([[{ type: "text", delta: "Hi" }]]);
+    await collect(runChatTurn(deps, { message: "hi" }));
+    expect(provider.requests[0]?.system).not.toMatch(/read aloud/);
+    expect(store.modes).toEqual(["text", "text"]);
   });
 
   it("continues an existing conversation with its history", async () => {

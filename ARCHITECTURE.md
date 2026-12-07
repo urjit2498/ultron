@@ -1,6 +1,6 @@
 # ULTRON Architecture
 
-> **Status:** M1 is built: client app shell, API layer, brain (text chat), provider interface + Gemini adapter, tool registry, audit log, auth and the initial schema. Voice (§3.5), memory (§3.6), integrations (§3.8) and scheduled jobs (§3.9) are still design only. In M1 the brain offers only `read` tools to the model; the write/sensitive approval flow ships with the first write tool in M4.
+> **Status:** M1 and M2 are built: app shell, API layer, brain (text and voice turns), provider interface + Gemini adapter, voice layer (ElevenLabs), tool registry, audit log, auth and the schema. Memory (§3.6), integrations (§3.8), scheduled jobs (§3.9) and the planned profile, skills and channels (§3.11) are design only. The brain offers only `read` tools to the model; the write/sensitive approval flow ships with the first write tool in M4.
 
 ## 1. Goals and constraints
 
@@ -98,12 +98,26 @@ interface ModelProvider {
 - Model ids and the active provider come from configuration, never from code.
 - Embeddings: one embedding model is chosen per database, because vectors from different models are not comparable. Switching the embedding model means re-embedding; switching the chat model does not.
 
-### 3.5 Voice layer
+### 3.5 Voice layer (built in M2)
 
-- ElevenLabs for speech-to-text and text-to-speech, called from the server.
-- Browser records audio, sends it to an API route; the server transcribes, runs the turn, and streams synthesised speech back.
-- Push-to-talk first (M2). Wake word and full-duplex conversation are later options, not commitments.
-- Text input always works when voice is unavailable or denied.
+```
+mic ──MediaRecorder──▶ POST /api/voice/transcribe ──▶ ElevenLabs STT ──▶ text
+                                                                      │
+       ChatPanel ◀── NDJSON text deltas ◀── POST /api/chat (inputMode: voice) ◀┘
+          │ SentenceChunker
+          ▼ one sentence at a time
+       POST /api/voice/speak ──▶ ElevenLabs TTS (streamed MP3) ──▶ <audio> ──▶ AnalyserNode ──▶ speakers
+                                                                                   └──▶ --orb-level
+```
+
+- **Server-only key.** `src/server/voice/elevenlabs.ts` calls the REST API with `fetch` (no SDK). Routes check the owner session, validate input (audio type and size, text length) and map provider failures (missing permission, bad key, rate limit) to plain messages. The browser never sees the key.
+- **Configuration.** Voice is on only when `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_TTS_MODEL` and `ELEVENLABS_STT_MODEL` are all set. The chosen voice is stored in the `settings` table (`voice.id`), defaulting to `ELEVENLABS_VOICE_ID`.
+- **Turn flow.** Push-to-talk: tap to record, tap to send (auto-stop at 60 s). The transcript runs through the normal brain turn with `inputMode: "voice"`, which adds a "short, speakable reply" instruction and marks both messages `input_mode = voice` (that is what the Calls screen lists).
+- **Low latency.** The reply is split into sentences while it streams; each sentence is synthesised as soon as it is complete and played in order, with the next one fetched while the current one plays.
+- **Interruption.** Any tap while thinking or speaking aborts the chat stream, cancels queued speech and stops playback.
+- **Reactive orb.** A single `AnalyserNode` measures the mic (listening) or the playback (speaking); the RMS level is smoothed and written to the orb's `--orb-level` CSS variable each animation frame, so React does not re-render per frame. `prefers-reduced-motion` disables the movement.
+- **Fallbacks.** No MediaRecorder, denied mic, or voice not configured → text chat is unchanged.
+- **Later.** Streaming partial transcripts (realtime STT via single-use tokens), hands-free voice activity detection, and wake word are follow-ups, not built.
 
 ### 3.6 Memory
 
@@ -142,6 +156,14 @@ Daily briefing preparation and similar periodic work (M4+). Implemented with the
 
 Append-only table: timestamp, actor (owner / assistant / job), action, tool, arguments summary, outcome. No update or delete path in the application. Secrets and tokens are never written to it.
 
+### 3.11 Planned: profile, skills and channels (after M3)
+
+Design only; see [ROADMAP.md](ROADMAP.md#planned-additions-after-voice-and-memory).
+
+- **Profile** (`src/server/profile/`): a structured, owner-edited "who I am" record (work, goals, preferences, routines). The brain pins it into every turn, ahead of retrieved memories, within a fixed token budget. Model-proposed changes go through the memory review queue.
+- **Skills** (`src/server/skills/`): owner-authored procedures with trigger phrases, instructions and a tool allowlist. The runner narrows the tool registry to the allowlist; it never widens the risk policy, so `write` and `sensitive` tools still need approval.
+- **Channels** (`src/server/channels/`): a `Channel` interface (receive message, send reply, request approval) so the brain is channel-agnostic. Telegram is first: a verified webhook (secret-token header), a single allowed Telegram user id, and approvals as inline Approve / Reject buttons. Slack and others can be added later behind the same interface.
+
 ## 4. Authentication and authorisation
 
 - Google sign-in. After sign-in, the account email must equal `ALLOWED_GOOGLE_ACCOUNT`; any other account is rejected.
@@ -154,11 +176,11 @@ Append-only table: timestamp, actor (owner / assistant / job), action, tool, arg
 | --- | --- |
 | `users` | The single owner record |
 | `oauth_accounts` | Provider, scopes, encrypted tokens |
-| `conversations`, `messages` | Conversation history |
+| `conversations`, `messages` | Conversation history; `messages.input_mode` is `text` or `voice` |
 | `memories` | Memory text, category, status, embedding `vector(n)` |
 | `tool_calls` | Requested calls, approval state, results |
 | `audit_log` | Append-only action record |
-| `settings` | Owner preferences (voice, provider, model) |
+| `settings` | Owner preferences, one validated key per row (M2: `voice.id`) |
 
 Migrations are versioned in the repo.
 
@@ -178,11 +200,11 @@ Migrations are versioned in the repo.
 | Database | Neon Postgres with `pgvector` | Managed serverless Postgres; `pgvector` keeps memory search in the same database. |
 | Auth library | Auth.js (Google provider) | Maintained OAuth/session handling for Next.js; the allowlist check runs in its sign-in callback. |
 | ORM / migrations | Drizzle ORM + drizzle-kit | Thin, typed SQL layer with versioned SQL migrations and first-class `pgvector` support. |
+| Voice transport (M2) | ElevenLabs REST: batch STT, streamed MP3 TTS per sentence | Simplest path with no browser-side key; sentence pipelining keeps latency low. Realtime STT is a later upgrade. |
 | Embeddings | Gemini embeddings via the provider interface | Same vendor key as chat in M1. The model id and vector dimension are configuration, fixed per database. |
 
 ### Still open
 
-- ElevenLabs streaming approach (WebSocket vs. HTTP chunked) for low-latency voice — decided at M2 start.
 - YouTube transcript source — decided at M5 start.
 
 Each open item will be decided, with a reason, before the milestone that needs it, and recorded here.

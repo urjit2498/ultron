@@ -13,6 +13,7 @@ export const maxDuration = 60;
 const bodySchema = z.object({
   conversationId: z.uuid().optional(),
   message: z.string().trim().min(1).max(8000),
+  inputMode: z.enum(["text", "voice"]).optional(),
 });
 
 export async function POST(request: Request) {

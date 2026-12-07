@@ -19,6 +19,21 @@ describe("Orb", () => {
     expect(screen.getByText(ORB_LABELS[state])).toBeTruthy();
   });
 
+  it("follows live audio only while listening or speaking", () => {
+    const { rerender } = render(<Orb state="listening" />);
+    expect(screen.getByRole("img").hasAttribute("data-reactive")).toBe(true);
+    rerender(<Orb state="speaking" />);
+    expect(screen.getByRole("img").hasAttribute("data-reactive")).toBe(true);
+    rerender(<Orb state="thinking" />);
+    expect(screen.getByRole("img").hasAttribute("data-reactive")).toBe(false);
+  });
+
+  it("exposes the element that receives the audio level", () => {
+    let el: HTMLDivElement | null = null;
+    render(<Orb state="listening" levelRef={(node) => void (el = node)} />);
+    expect(el).toBe(screen.getByRole("img"));
+  });
+
   it("hides the text label unless asked", () => {
     render(<Orb state="idle" />);
     expect(screen.queryByText(ORB_LABELS.idle)).toBeNull();

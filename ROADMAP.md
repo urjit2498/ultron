@@ -1,8 +1,6 @@
 # ULTRON Roadmap
 
-> **Status:** M1 built on branch `claude/m1-foundation` (see its PR for what was tested); M2–M6 not started. Each milestone begins only after the owner approves it.
->
-> M1 gaps carried forward: Playwright end-to-end tests and a service worker for an offline shell are not in M1 yet; they are the first items of M2.
+> **Status:** M1 built (PR #1). M2 Voice built on `claude/m2-voice`, stacked on M1. M3–M6 and the planned additions (profile, skills, Telegram) are not started. Each milestone begins only after the owner approves it.
 
 Milestones are ordered so that every one ships something usable and builds on the previous one. Module paths refer to the layout in [ARCHITECTURE.md](ARCHITECTURE.md#3-modules).
 
@@ -50,25 +48,39 @@ Next.js, React, TypeScript, Tailwind CSS; Google Gen AI SDK; Auth.js; Neon serve
 
 ## M2 — Voice
 
-**Goal:** push-to-talk voice conversation with spoken replies.
+**Status: built** on branch `claude/m2-voice` (stacked on M1). Verified against the real ElevenLabs and Gemini APIs through the app's routes (speech, transcription, voice list, spoken-mode chat turn). Not yet tried with a live microphone on real devices.
 
-**Files and modules:** `src/server/voice/`, `/api/voice/*`, mic capture and playback components, orb state wiring.
+**Goal:** push-to-talk voice conversation with spoken replies, and an orb that visibly reacts to sound.
 
-**Dependencies:** ElevenLabs API (HTTP/WebSocket; SDK only if it reduces code meaningfully).
+**Files and modules:** `src/server/voice/` (ElevenLabs client, limits), `src/server/settings/` (chosen voice), `src/app/api/voice/{transcribe,speak,voices}`, `src/components/voice/voice-engine.ts`, `src/lib/voice/` (sentence chunking, audio level), `ChatPanel`, `Orb`, Settings voice picker, Calls page; migration `0002_voice` (`messages.input_mode`, `settings`).
 
-**Implementation requirements**
-- Record in the browser, transcribe on the server, run the turn, stream TTS audio back.
-- Orb moves through `listening → thinking → speaking → idle`; `error` on failure with a readable message.
-- Interrupt: tapping while speaking stops playback.
-- Graceful fallback to text when mic permission is denied or ElevenLabs is unavailable.
-- Voice id from config/settings.
+**Dependencies:** ElevenLabs REST API over `fetch` (no SDK); browser MediaRecorder and Web Audio. No new npm packages.
 
-**Testing requirements:** unit tests for the voice client with recorded fixtures; integration test of the voice route with a fake STT/TTS; manual test matrix on desktop Chrome, Safari iOS, Chrome Android.
+**Implemented**
+- Tap the orb (or mic button) to talk, tap again to send; recordings stop themselves at 60 s.
+- The server transcribes (`ELEVENLABS_STT_MODEL`) and runs the normal brain turn with a "spoken reply" prompt; the client speaks the reply sentence by sentence (`ELEVENLABS_TTS_MODEL`) while it streams, so speech starts before the reply finishes.
+- Orb states follow the voice loop: `listening → thinking → speaking → idle`, and `error` with a readable message. While listening the orb ripples with the mic level; while speaking it pulses with the voice's output amplitude (Web Audio `AnalyserNode` written to a CSS variable, no per-frame React renders). Reduced motion turns the movement off.
+- Interrupt: tapping the orb, the mic or Stop while ULTRON is thinking or speaking stops audio, queued speech and the model reply.
+- Transcript: your recognised words appear as a "Voice" message and ULTRON's reply streams on screen as it is spoken.
+- Settings → Voice lists the voices the key can see and saves the choice (default `ELEVENLABS_VOICE_ID`, George). Without the Voices permission it shows the voice in use and why the list is empty.
+- Calls lists conversations with spoken turns (start time, length, number of spoken turns) and opens them on Home.
+- Fallbacks: no mic support, denied mic, or voice not configured → text chat works unchanged. ElevenLabs permission, auth and rate-limit errors are explained in plain words. The key is only used server-side.
+
+**Not yet (follow-ups)**
+- Partial transcription while you speak (ElevenLabs realtime STT with single-use tokens). Today your words appear after you tap send.
+- Hands-free mode (voice activity detection / wake word).
+- Measured first-audio latency and the device matrix (desktop Chrome, Safari iOS, Chrome Android).
+- Carried from M1: Playwright end-to-end tests and an offline service worker (now in M6).
+
+**Testing**
+- Unit: ElevenLabs client against a fake `fetch` (URLs, model ids, key header, error reasons without leaking the key); audio upload limits; sentence chunking and markdown stripping; audio level maths; voice config gating; orb reactive states; brain records `input_mode` and uses the spoken prompt.
+- Manual, pending a key with the right permissions: spoken question → spoken answer; interrupt mid-reply; deny mic → text still works.
 
 **Acceptance criteria**
-- Spoken question → spoken answer, first audio within a target latency agreed at M2 start (measured, recorded).
+- Spoken question → spoken answer, with first-audio latency measured and recorded.
 - Denying the mic leaves text chat fully working.
-- No ElevenLabs key reaches the browser.
+- No ElevenLabs key reaches the browser (CI scans the client bundle).
+- The orb visibly tracks the mic level while listening and the voice amplitude while speaking, and stays still with reduced motion.
 
 ---
 
@@ -93,6 +105,69 @@ Next.js, React, TypeScript, Tailwind CSS; Google Gen AI SDK; Auth.js; Neon serve
 - An explicit save is used in the next conversation.
 - An inferred memory is not used until approved.
 - Deleting a memory removes it from storage and from future prompts.
+
+---
+
+## Planned additions after voice and memory
+
+Requested from the owner's reference video and approved on 2026-12-07. **Planned, not built.** They come after M2 Voice and M3 Memory, and each goes through the same brain, tool policy, approvals and audit log.
+
+### M3.1 — "Who I am" profile
+
+**Goal:** ULTRON always knows the essentials about the owner without being reminded.
+
+**Files and modules:** `src/server/profile/` (schema, store, prompt section), `profile` table, Settings → Profile editor, brain prompt assembly.
+
+**Dependencies:** M3 memory (the profile is the pinned layer above retrieved memories).
+
+**Implementation requirements**
+- Structured sections: work (role, company, current projects), goals, preferences (tone, units, language), routines (working hours, time zone, recurring commitments).
+- Editable in Settings. Each field is validated and length-capped so the prompt stays within a fixed token budget.
+- Pinned into every turn's context (text, voice and other channels), ahead of retrieved memories, and labelled as owner-provided facts.
+- ULTRON may *propose* profile updates from conversation. They land in the M3 review queue and change nothing until approved.
+
+**Testing requirements:** unit tests for validation and the token budget; a brain test that the profile is present in every turn and that proposed updates are never applied without approval; an E2E test that an edit is reflected in the next reply.
+
+**Acceptance criteria:** after editing the profile, a new conversation answers "what am I working on?" correctly; an inferred update never changes the profile without approval.
+
+### M3.2 — Skills
+
+**Goal:** reusable, named procedures ("morning briefing", "prepare for a meeting") that ULTRON runs on request.
+
+**Files and modules:** `src/server/skills/` (schema, store, runner), `skills` table, Skills screen (list, create, edit, enable/disable), brain integration.
+
+**Dependencies:** tool registry and approval flow (M1, M4); profile and memory for context.
+
+**Implementation requirements**
+- Each skill has a name, trigger phrases, step-by-step instructions, and an explicit allowlist of tools it may use.
+- A skill can only call tools on its allowlist, and only within the normal risk policy: `read` runs, `write` and `sensitive` still need the owner's approval, blocked tools stay blocked. A skill can never raise its own permissions.
+- Triggered by phrase match or chosen by the model; the owner sees which skill is running.
+- Skill instructions are owner-authored configuration. Content fetched while a skill runs is still treated as data, never instructions.
+- Every skill run and its tool calls are audited with the skill name.
+
+**Testing requirements:** runner tests proving that tools outside the allowlist are refused, write tools still require approval, and blocked tools never run; trigger-matching tests; validation tests for create and edit.
+
+**Acceptance criteria:** a "morning briefing" skill runs from a voice or text request using only its allowed tools; editing a skill changes its next run; a skill attempting a tool it isn't allowed is refused and audited.
+
+### M3.3 — Telegram channel
+
+**Goal:** talk to ULTRON from a phone through a private Telegram bot.
+
+**Files and modules:** `src/server/channels/` (a `Channel` interface plus a `telegram/` adapter), `/api/channels/telegram/webhook`, channel status in Settings, approvals over Telegram.
+
+**Dependencies:** Telegram Bot API; new server-only env vars `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_ALLOWED_USER_ID`.
+
+**Implementation requirements**
+- The webhook verifies Telegram's secret-token header on every request; anything without it is rejected before processing.
+- Only `TELEGRAM_ALLOWED_USER_ID` is served. Other users get no reply, and the attempt is audited.
+- Same brain, memory, profile, skills and tool policy as the app. Telegram conversations are stored with a `telegram` channel marker.
+- Approvals: a `write` action requested over Telegram comes back as a confirmation message with Approve / Reject buttons stating exactly what will happen, and it expires like any approval.
+- The `Channel` interface (receive, send, request approval) lets Slack or others be added later without changing the brain.
+- Voice notes are deferred (they would reuse M2 transcription).
+
+**Testing requirements:** webhook verification (missing or wrong secret → rejected); allowlist enforcement; approval round-trip through callback buttons; brain integration with a fake Telegram client.
+
+**Acceptance criteria:** the owner can chat with ULTRON from Telegram with the same context as the app; another Telegram account gets nothing; a write action over Telegram runs only after tapping Approve.
 
 ---
 
@@ -154,6 +229,7 @@ Next.js, React, TypeScript, Tailwind CSS; Google Gen AI SDK; Auth.js; Neon serve
 - Accessibility pass (keyboard, screen reader labels, reduced motion for the orb).
 - Performance budget for first load on mobile.
 - Data export and full account deletion.
+- Playwright end-to-end tests across desktop and mobile viewports, and a service worker that caches the app shell (never personal data) — carried from M1.
 
 **Acceptance criteria**
 - Restore from backup tested and documented.

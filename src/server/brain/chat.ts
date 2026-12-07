@@ -2,8 +2,8 @@ import type { AuditWriter } from "@/server/audit/log";
 import type { ChatMessage, ModelProvider, ToolCall } from "@/server/providers/types";
 import type { ToolRegistry } from "@/server/tools/registry";
 import type { ChatEvent } from "@/lib/chat-events";
-import type { ConversationStore } from "./store";
-import { SYSTEM_PROMPT } from "./system-prompt";
+import type { ConversationStore, InputMode } from "./store";
+import { systemPrompt } from "./system-prompt";
 
 export type { ChatEvent };
 
@@ -17,6 +17,7 @@ export type BrainDeps = {
 export type ChatTurnInput = {
   conversationId?: string;
   message: string;
+  inputMode?: InputMode;
   signal?: AbortSignal;
 };
 
@@ -27,6 +28,8 @@ export class ConversationNotFoundError extends Error {}
 
 export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): AsyncGenerator<ChatEvent> {
   const { provider, registry, store, audit } = deps;
+  const inputMode = input.inputMode ?? "text";
+  const system = systemPrompt(inputMode);
 
   let conversationId = input.conversationId;
   if (conversationId) {
@@ -36,7 +39,7 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
   }
   yield { type: "conversation", id: conversationId };
 
-  await store.appendMessage(conversationId, "user", input.message);
+  await store.appendMessage(conversationId, "user", input.message, inputMode);
   const history = await store.recentMessages(conversationId, HISTORY_LIMIT);
   const working: ChatMessage[] = history.map((m) => ({ role: m.role, content: m.content }));
   // In M1 only `read` tools are offered; write/sensitive tools need the approval flow (M4).
@@ -49,7 +52,7 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
       const calls: ToolCall[] = [];
       // On the last round tools are withheld so the model must answer in text.
       const offered = round < MAX_TOOL_ROUNDS ? tools : [];
-      for await (const event of provider.stream({ system: SYSTEM_PROMPT, messages: working, tools: offered, signal: input.signal })) {
+      for await (const event of provider.stream({ system, messages: working, tools: offered, signal: input.signal })) {
         if (event.type === "text") {
           roundText += event.delta;
           reply += event.delta;
@@ -68,13 +71,13 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
       }
     }
   } catch (error) {
-    if (reply) await store.appendMessage(conversationId, "assistant", reply);
+    if (reply) await store.appendMessage(conversationId, "assistant", reply, inputMode);
     await audit({ actor: "assistant", action: "chat.turn", outcome: "failure", summary: errorSummary(error) });
     yield { type: "error", message: input.signal?.aborted ? "Stopped." : "ULTRON couldn't reach the model. Try again." };
     return;
   }
 
-  if (reply) await store.appendMessage(conversationId, "assistant", reply);
+  if (reply) await store.appendMessage(conversationId, "assistant", reply, inputMode);
   await audit({ actor: "assistant", action: "chat.turn", outcome: "success" });
   yield { type: "done" };
 }

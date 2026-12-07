@@ -15,6 +15,13 @@
       "when": 1796630643221,
       "tag": "0001_audit_log_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796632007073,
+      "tag": "0002_voice",
+      "breakpoints": true
     }
   ]
 }

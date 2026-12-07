@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EnvError, parseEnv } from "./env";
+import { EnvError, parseEnv, voiceConfig } from "./env";
 
 const valid = {
   AUTH_SECRET: "x".repeat(32),
@@ -59,6 +59,14 @@ describe("parseEnv", () => {
     const problems = problemsFor({ ...valid, ALLOWED_GOOGLE_ACCOUNT: "not-an-email", ULTRON_MODEL_PROVIDER: "other" });
     expect(problems.some((p) => p.startsWith("ALLOWED_GOOGLE_ACCOUNT"))).toBe(true);
     expect(problems.some((p) => p.startsWith("ULTRON_MODEL_PROVIDER"))).toBe(true);
+  });
+
+  it("enables voice only when every ElevenLabs value is set", () => {
+    expect(voiceConfig(parseEnv({ ...valid, ELEVENLABS_API_KEY: "k", ELEVENLABS_VOICE_ID: "v" }))).toEqual({
+      missing: ["ELEVENLABS_TTS_MODEL", "ELEVENLABS_STT_MODEL"],
+    });
+    const full = { ...valid, ELEVENLABS_API_KEY: "k", ELEVENLABS_VOICE_ID: "v", ELEVENLABS_TTS_MODEL: "t", ELEVENLABS_STT_MODEL: "s" };
+    expect(voiceConfig(parseEnv(full))).toEqual({ config: { apiKey: "k", defaultVoiceId: "v", ttsModel: "t", sttModel: "s" } });
   });
 
   it("validates TOKEN_ENCRYPTION_KEY length when present", () => {
