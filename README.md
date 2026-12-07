@@ -25,6 +25,16 @@ What M2 adds:
 
 Not yet built: memory (M3), calendar (M4), YouTube and reports (M5), production hardening (M6). Planned after voice and memory: a "who I am" profile, reusable skills and a Telegram channel. Screens for unbuilt features show empty states. See [ROADMAP.md](ROADMAP.md).
 
+## Calendars
+
+ULTRON reads several calendars at once and shows them as one colour-coded timeline on Meetings and Home:
+
+- **Google accounts**: connect as many as you like (work and personal). Each keeps its own tokens; revoking one leaves the others working. Needs `<origin>/api/connect/google/callback` as an authorised redirect URI on the OAuth client.
+- **Shared calendars**: anything shared with a connected account is listed and can be switched on. If a company account can't connect (its admin blocks unapproved apps), share that calendar with your personal Gmail instead.
+- **By link**: a calendar's secret iCal address, stored encrypted and read-only. Only public https hosts are fetched.
+
+New events go to the calendar you name ("add it to my work calendar") or the default, and the approval says which.
+
 ## Stack
 
 - **App:** TypeScript Next.js 16 (App Router), React 19, Tailwind CSS 4. Hosted on Vercel.

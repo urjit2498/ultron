@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { getOwner } from "@/server/auth/auth";
 import { safeReturnPath } from "@/server/http/guard";
-import { saveConnection, type GoogleService } from "@/server/integrations/google/connection";
+import { saveAccount } from "@/server/calendars";
+import { saveConnection } from "@/server/integrations/google/connection";
 import { CALLBACK_PATH, exchangeCode } from "@/server/integrations/google/oauth";
 
 export const runtime = "nodejs";
@@ -27,7 +28,9 @@ export async function GET(request: Request) {
   }
   if (!pending || url.searchParams.get("state") !== pending.nonce) return back(request, "/settings", "invalid_state");
   pending.returnTo = safeReturnPath(pending.returnTo, "/meetings");
-  if (url.searchParams.get("error")) return back(request, pending.returnTo, "denied");
+  const error = url.searchParams.get("error");
+  // Workspace admins can block unverified apps: send the owner to the alternatives (share or iCal link).
+  if (error) return back(request, pending.returnTo, /admin_policy|org_internal|disallowed|blocked/i.test(error) ? "blocked" : "denied");
 
   const code = url.searchParams.get("code");
   const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = process.env;
@@ -35,8 +38,11 @@ export async function GET(request: Request) {
 
   try {
     const tokens = await exchangeCode({ clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET, redirectUri: new URL(CALLBACK_PATH, url.origin).toString(), code });
-    const service: GoogleService = pending.service === "calendar" ? "google_calendar" : "youtube";
-    await saveConnection(service, tokens);
+    if (pending.service === "calendar") {
+      const account = await saveAccount(tokens);
+      return back(request, pending.returnTo, account.isNew ? "added" : "ok");
+    }
+    await saveConnection("youtube", tokens);
     return back(request, pending.returnTo, "ok");
   } catch (error) {
     console.error("Google connection failed", error instanceof Error ? error.message : error);

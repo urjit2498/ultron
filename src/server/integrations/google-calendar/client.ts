@@ -61,6 +61,8 @@ export function mapEvent(e: RawEvent): CalendarEvent {
   };
 }
 
+export type CalendarListEntry = { id: string; name: string; color: string | null; canWrite: boolean; primary: boolean; selected: boolean };
+
 export function createCalendarClient(getToken: (write: boolean) => Promise<string>, fetchImpl: typeof fetch = fetch) {
   async function call<T>(path: string, init: RequestInit & { write?: boolean } = {}): Promise<T> {
     const { write = false, ...rest } = init;
@@ -77,12 +79,34 @@ export function createCalendarClient(getToken: (write: boolean) => Promise<strin
     return (await response.json()) as T;
   }
 
+  const cal = (calendarId: string) => `/calendars/${encodeURIComponent(calendarId)}`;
+
   return {
-    async timeZone(): Promise<string> {
-      return (await call<{ timeZone?: string }>("/calendars/primary")).timeZone ?? "UTC";
+    async timeZone(calendarId = "primary"): Promise<string> {
+      return (await call<{ timeZone?: string }>(cal(calendarId))).timeZone ?? "UTC";
     },
 
-    async listEvents(range: { start: Date; end: Date }, timeZone: string): Promise<CalendarEvent[]> {
+    /** The primary calendar's id, which is the account's email address. */
+    async primaryId(): Promise<string> {
+      return (await call<{ id: string }>("/calendars/primary")).id;
+    },
+
+    /** Every calendar the account can see, including ones other people shared into it. */
+    async calendarList(): Promise<CalendarListEntry[]> {
+      const body = await call<{ items?: { id: string; summary?: string; summaryOverride?: string; backgroundColor?: string; accessRole?: string; primary?: boolean; selected?: boolean }[] }>(
+        "/users/me/calendarList?minAccessRole=reader&maxResults=250",
+      );
+      return (body.items ?? []).map((c) => ({
+        id: c.id,
+        name: c.summaryOverride ?? c.summary ?? c.id,
+        color: c.backgroundColor ?? null,
+        canWrite: c.accessRole === "owner" || c.accessRole === "writer",
+        primary: !!c.primary,
+        selected: !!c.selected,
+      }));
+    },
+
+    async listEvents(range: { start: Date; end: Date }, timeZone: string, calendarId = "primary"): Promise<CalendarEvent[]> {
       const params = new URLSearchParams({
         timeMin: range.start.toISOString(),
         timeMax: range.end.toISOString(),
@@ -91,12 +115,12 @@ export function createCalendarClient(getToken: (write: boolean) => Promise<strin
         maxResults: "50",
         timeZone,
       });
-      const body = await call<{ items?: RawEvent[] }>(`/calendars/primary/events?${params}`);
+      const body = await call<{ items?: RawEvent[] }>(`${cal(calendarId)}/events?${params}`);
       return (body.items ?? []).filter((e) => e.status !== "cancelled").map(mapEvent);
     },
 
-    async getEvent(id: string, timeZone: string): Promise<CalendarEvent> {
-      return mapEvent(await call<RawEvent>(`/calendars/primary/events/${encodeURIComponent(id)}?timeZone=${encodeURIComponent(timeZone)}`));
+    async getEvent(id: string, timeZone: string, calendarId = "primary"): Promise<CalendarEvent> {
+      return mapEvent(await call<RawEvent>(`${cal(calendarId)}/events/${encodeURIComponent(id)}?timeZone=${encodeURIComponent(timeZone)}`));
     },
 
     /** Busy intervals on the primary calendar as instants. */
@@ -108,8 +132,8 @@ export function createCalendarClient(getToken: (write: boolean) => Promise<strin
       return (body.calendars?.primary?.busy ?? []).map((b) => ({ start: new Date(b.start), end: new Date(b.end) }));
     },
 
-    async createEvent(input: { title: string; start: string; end: string; timeZone: string; location?: string }): Promise<CalendarEvent> {
-      const raw = await call<RawEvent>(`/calendars/primary/events?timeZone=${encodeURIComponent(input.timeZone)}`, {
+    async createEvent(input: { title: string; start: string; end: string; timeZone: string; location?: string; calendarId?: string }): Promise<CalendarEvent> {
+      const raw = await call<RawEvent>(`${cal(input.calendarId ?? "primary")}/events?timeZone=${encodeURIComponent(input.timeZone)}`, {
         method: "POST",
         write: true,
         body: JSON.stringify({
@@ -122,8 +146,8 @@ export function createCalendarClient(getToken: (write: boolean) => Promise<strin
       return mapEvent(raw);
     },
 
-    async moveEvent(input: { id: string; start: string; end: string; timeZone: string }): Promise<CalendarEvent> {
-      const raw = await call<RawEvent>(`/calendars/primary/events/${encodeURIComponent(input.id)}?timeZone=${encodeURIComponent(input.timeZone)}`, {
+    async moveEvent(input: { id: string; start: string; end: string; timeZone: string; calendarId?: string }): Promise<CalendarEvent> {
+      const raw = await call<RawEvent>(`${cal(input.calendarId ?? "primary")}/events/${encodeURIComponent(input.id)}?timeZone=${encodeURIComponent(input.timeZone)}`, {
         method: "PATCH",
         write: true,
         body: JSON.stringify({ start: { dateTime: `${input.start}:00`, timeZone: input.timeZone }, end: { dateTime: `${input.end}:00`, timeZone: input.timeZone } }),

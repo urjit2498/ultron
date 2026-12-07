@@ -16,8 +16,14 @@ export function TodayPanel({ agenda, id }: { agenda: Dashboard["agenda"]; id: st
               const next = agenda.next?.id === e.id;
               return (
                 <li key={e.id} className="relative">
-                  <span className={`absolute -left-[21px] top-1.5 size-2.5 rounded-full ${next ? "bg-accent shadow-[0_0_10px_var(--color-accent)]" : "bg-border"}`} aria-hidden="true" />
-                  <p className="font-mono text-xs text-muted">{e.allDay ? "All day" : `${time(e.start)}–${time(e.end)}`}</p>
+                  <span
+                    className={`absolute -left-[21px] top-1.5 size-2.5 rounded-full ${next ? "shadow-[0_0_10px_var(--color-accent)] ring-2 ring-accent" : ""}`}
+                    style={{ background: e.color }}
+                    aria-hidden="true"
+                  />
+                  <p className="font-mono text-xs text-muted">
+                    {e.allDay ? "All day" : `${time(e.start)}–${time(e.end)}`} <span className="font-sans">· {e.calendar}</span>
+                  </p>
                   <p className={`truncate text-sm ${next ? "text-text" : "text-text/80"}`}>
                     {e.title}
                     {next && <span className="ml-2 text-[10px] uppercase tracking-widest text-accent-bright">Next</span>}
@@ -30,7 +36,7 @@ export function TodayPanel({ agenda, id }: { agenda: Dashboard["agenda"]; id: st
       ) : agenda?.status === "reconnect_needed" ? (
         <PanelEmpty text="Calendar access expired." action={{ href: "/meetings", label: "Reconnect" }} />
       ) : agenda?.status === "not_connected" || agenda?.status === "not_configured" ? (
-        <PanelEmpty text="Connect Google Calendar and your day appears here: meetings, free time and what's next." action={{ href: "/meetings", label: "Connect calendar" }} />
+        <PanelEmpty text="Connect your calendars (work and personal) and your day appears here: meetings, free time and what's next." action={{ href: "/meetings", label: "Connect calendar" }} />
       ) : (
         <PanelEmpty text="Couldn't reach your calendar just now." action={{ href: "/meetings", label: "Open Meetings" }} />
       )}
