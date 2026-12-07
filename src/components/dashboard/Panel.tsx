@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 /** A dashboard card: clear heading, at most a handful of items, and a "view all" link. */
 export function Panel({ id, title, action, children, className = "" }: { id: string; title: string; action?: { href: string; label: string }; children: ReactNode; className?: string }) {
   return (
-    <section aria-labelledby={id} className={`panel flex min-w-0 flex-col rounded-2xl border border-border bg-surface/70 p-4 backdrop-blur ${className}`}>
+    <section aria-labelledby={id} className={`panel glass flex min-w-0 flex-col rounded-2xl p-4 ${className}`}>
       <header className="mb-3 flex items-center justify-between gap-3">
         <h2 id={id} className="text-[11px] font-medium uppercase tracking-[0.22em] text-muted">
           {title}

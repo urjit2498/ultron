@@ -374,7 +374,7 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
 
   return (
     <div className="relative flex min-h-dvh flex-1 flex-col overflow-hidden xl:min-h-0">
-      <div className="flex items-center justify-between gap-2 px-4 pt-4 md:px-8 md:pt-6">
+      <div className="flex items-center justify-between gap-2 px-4 pt-4 md:px-8 md:pt-6 xl:px-[22.5rem]">
         <Clock />
         <button
           type="button"

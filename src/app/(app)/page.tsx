@@ -9,8 +9,8 @@ import { FeedPanel, MemoryPanel, SkillsPanel, StatusPanel, TodayPanel } from "./
 export const metadata = { title: "ULTRON" };
 
 /**
- * The command center. Desktop (≥1280px): agenda and quick commands on the left, the orb in the
- * middle, feed, memory and systems on the right. Tablet: orb plus one column of panels. Phone: the
+ * The command center. Desktop (≥1280px): the orb spans the whole screen behind two glass columns,
+ * agenda and quick commands on the left, feed, memory and systems on the right, so it is never cut off. Tablet: orb plus one column of panels. Phone: the
  * full-screen orb, with the panels as swipeable cards below it.
  */
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ c?: string; say?: string }> }) {
@@ -57,11 +57,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
   return (
     <div className="command-center relative flex min-h-dvh flex-col md:grid md:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[20rem_minmax(0,1fr)_22rem] xl:gap-2">
-      <aside aria-label="Today and quick commands" className="hidden flex-col gap-3 overflow-y-auto py-5 pl-5 xl:flex">
+      <aside aria-label="Today and quick commands" className="hidden flex-col gap-3 overflow-y-auto py-5 pl-5 xl:relative xl:z-10 xl:col-start-1 xl:row-start-1 xl:flex xl:max-h-[calc(100dvh-6rem)] xl:self-start">
         {left("xl")}
       </aside>
 
-      <div className="relative flex min-h-dvh min-w-0 flex-col md:sticky md:top-0 md:h-dvh">
+      <div className="relative flex min-h-dvh min-w-0 flex-col md:sticky md:top-0 md:h-dvh xl:col-span-3 xl:col-start-1 xl:row-start-1">
         {loadError && (
           <p role="alert" className="mx-4 mt-4 rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
             Couldn&apos;t load that conversation. Check the database in Settings.
@@ -78,7 +78,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         />
       </div>
 
-      <aside aria-label="Activity, memory and systems" className="hidden flex-col gap-3 overflow-y-auto py-5 pr-5 md:flex">
+      <aside aria-label="Activity, memory and systems" className="hidden flex-col gap-3 overflow-y-auto py-5 pr-5 md:flex xl:relative xl:z-10 xl:col-start-3 xl:row-start-1 xl:max-h-[calc(100dvh-6rem)] xl:self-start">
         <div className="flex flex-col gap-3 xl:hidden">{left("md")}</div>
         {right("md")}
       </aside>
