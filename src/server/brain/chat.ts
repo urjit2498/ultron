@@ -1,5 +1,6 @@
 import type { AuditWriter } from "@/server/audit/log";
 import type { ChatMessage, ModelProvider, ToolCall } from "@/server/providers/types";
+import type { ApprovalService } from "@/server/approvals/service";
 import type { ToolContext, ToolRegistry } from "@/server/tools/registry";
 import type { ChatEvent } from "@/lib/chat-events";
 import type { ConversationStore, InputMode } from "./store";
@@ -21,6 +22,8 @@ export type BrainDeps = {
   store: ConversationStore;
   audit: AuditWriter;
   memory?: MemoryContext;
+  /** Enables write tools: they create an approval instead of running. Without it they're refused. */
+  approvals?: Pick<ApprovalService, "request">;
   /** Called after a successful turn (e.g. to suggest memories). Must not throw. */
   onTurnComplete?: (turn: CompletedTurn) => void;
   roundTimeoutMs?: number;
@@ -87,8 +90,9 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
   await store.appendMessage(conversationId, "user", input.message, inputMode);
   const history = await store.recentMessages(conversationId, HISTORY_LIMIT);
   const working: ChatMessage[] = history.map((m) => ({ role: m.role, content: m.content }));
-  // read and internal tools run automatically; write/sensitive tools need the approval flow (M4).
-  const tools = registry.definitions({ maxRisk: "internal" });
+  // read and internal tools run automatically; write tools are offered only when approvals exist,
+  // and then never run here — they wait for the owner.
+  const tools = registry.definitions({ maxRisk: deps.approvals ? "write" : "internal" });
 
   let reply = "";
   try {
@@ -135,10 +139,11 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
 }
 
 async function executeCall(
-  { registry, audit }: BrainDeps,
+  deps: BrainDeps,
   call: ToolCall,
   context: ToolContext,
 ): Promise<{ result: unknown; event: ChatEvent }> {
+  const { registry, audit } = deps;
   const decision = registry.decide(call.name, call.args);
 
   if (decision.kind === "rejected") {
@@ -146,8 +151,28 @@ async function executeCall(
     return { result: { error: decision.reason }, event: { type: "tool", name: call.name, status: "refused" } };
   }
 
+  if (decision.kind === "needs-approval" && deps.approvals && decision.tool.risk === "write") {
+    const check = decision.tool.preflight
+      ? await decision.tool.preflight(decision.args, context).catch(() => ({ error: "preflight_failed", hint: "Couldn't check this right now." }))
+      : {};
+    if ("error" in check) {
+      await audit({ actor: "assistant", action: "tool.call", tool: call.name, outcome: "denied", summary: `Preflight: ${check.error}` });
+      return { result: check, event: { type: "tool", name: call.name, status: "refused", description: decision.description } };
+    }
+    const description = [check.description ?? decision.description, check.warning].filter(Boolean).join(" — ");
+    const approval = await deps.approvals.request({ tool: call.name, args: decision.args, description, conversationId: context.conversationId });
+    return {
+      result: {
+        status: "awaiting_owner_approval",
+        action: description,
+        instruction: "Ask the owner to confirm this exact action in one short sentence (mention any warning). It has NOT happened yet; do not say it is done.",
+      },
+      event: { type: "approval", id: approval.id, tool: call.name, description },
+    };
+  }
+
   if (decision.kind === "needs-approval") {
-    // Not offered to the model in M1, but a model can still name any tool. Never run it.
+    // No approval flow (or a sensitive tool): a model can still name any tool. Never run it.
     await audit({ actor: "assistant", action: "tool.call", tool: call.name, outcome: "denied", summary: `Needs approval: ${decision.description}` });
     return {
       result: { error: "This action needs the owner's approval, which is not available yet." },

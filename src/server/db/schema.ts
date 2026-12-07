@@ -91,3 +91,26 @@ export const memories = pgTable(
     index("memories_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
   ],
 );
+
+export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected", "expired", "executed", "failed"]);
+
+/**
+ * Write/sensitive tool calls waiting for, or decided by, the owner. The arguments are the validated
+ * ones; on approval exactly these run — the model can't change them after asking.
+ */
+export const approvals = pgTable(
+  "approvals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tool: text("tool").notNull(),
+    args: jsonb("args").notNull(),
+    description: text("description").notNull(),
+    status: approvalStatus("status").notNull().default("pending"),
+    conversationId: uuid("conversation_id").references(() => conversations.id, { onDelete: "set null" }),
+    result: jsonb("result"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [index("approvals_status_idx").on(t.status, t.createdAt)],
+);
