@@ -1,11 +1,18 @@
 import { z } from "zod";
 import { AssistantView, type TranscriptEntry } from "@/components/assistant/AssistantView";
+import { BriefingButton, QuickCommandsPanel, WeatherChip } from "@/components/dashboard/client-panels";
 import { loadConversation } from "@/server/brain/store";
-import { loadAgenda } from "@/server/integrations/google-calendar/agenda";
+import { loadDashboard } from "@/server/dashboard/load";
 import { getVoice } from "@/server/voice";
+import { FeedPanel, MemoryPanel, StatusPanel, TodayPanel } from "./_dashboard/panels";
 
 export const metadata = { title: "ULTRON" };
 
+/**
+ * The command center. Desktop (≥1280px): agenda and quick commands on the left, the orb in the
+ * middle, feed, memory and systems on the right. Tablet: orb plus one column of panels. Phone: the
+ * full-screen orb, with the panels as swipeable cards below it.
+ */
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
   const requested = z.uuid().safeParse((await searchParams).c);
   let conversation: { id: string; transcript: TranscriptEntry[] } | null = null;
@@ -21,15 +28,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     loadError = true;
   }
 
-  // Today strip: a few seconds at most, never blocks the page on Google.
-  const agenda = await Promise.race([loadAgenda(1), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
-  const today =
-    agenda?.status === "connected"
-      ? { count: agenda.events.length, next: agenda.next }
-      : agenda?.status === "reconnect_needed"
-        ? "reconnect"
-        : null;
-
   let voiceEnabled = false;
   try {
     voiceEnabled = !("missing" in getVoice());
@@ -37,23 +35,54 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     // Invalid environment: the first request reports it.
   }
 
+  const data = await loadDashboard();
+  // Panels are rendered per layout; only one copy is visible at a time (the others are display:none).
+  const left = (k: string) => (
+    <>
+      <TodayPanel id={`today-${k}`} agenda={data.agenda} />
+      <QuickCommandsPanel id={`commands-${k}`} />
+    </>
+  );
+  const right = (k: string) => (
+    <>
+      <FeedPanel id={`feed-${k}`} feed={data.feed} waiting={data.waiting} />
+      <MemoryPanel id={`memory-${k}`} memory={data.memory} />
+      <StatusPanel id={`status-${k}`} statuses={data.statuses} usage={data.usage} />
+    </>
+  );
+
   return (
-    <div className="relative flex min-h-dvh flex-col">
-      {loadError && (
-        <p role="alert" className="mx-4 mt-4 rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
-          Couldn&apos;t load that conversation. Check the database in Settings.
-        </p>
-      )}
-      {today && (
-        <a href="/meetings" className="absolute left-4 top-4 z-10 max-w-[60vw] truncate rounded-full border border-border bg-surface/80 px-3.5 py-1.5 text-xs text-muted backdrop-blur hover:text-text md:left-28 md:top-6">
-          {today === "reconnect"
-            ? "Calendar needs reconnecting"
-            : today.count === 0
-              ? "Today · nothing scheduled"
-              : `Today · ${today.count} ${today.count === 1 ? "event" : "events"}${today.next ? ` · next: ${today.next.title} ${today.next.start.slice(11)}` : ""}`}
-        </a>
-      )}
-      <AssistantView key={conversation?.id ?? "new"} initialConversationId={conversation?.id} initialTranscript={conversation?.transcript} voiceEnabled={voiceEnabled} />
+    <div className="command-center relative flex min-h-dvh flex-col md:grid md:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[20rem_minmax(0,1fr)_22rem] xl:gap-2">
+      <aside aria-label="Today and quick commands" className="hidden flex-col gap-3 overflow-y-auto py-5 pl-5 xl:flex">
+        {left("xl")}
+      </aside>
+
+      <div className="relative flex min-h-dvh min-w-0 flex-col md:sticky md:top-0 md:h-dvh">
+        {loadError && (
+          <p role="alert" className="mx-4 mt-4 rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
+            Couldn&apos;t load that conversation. Check the database in Settings.
+          </p>
+        )}
+        <AssistantView
+          key={conversation?.id ?? "new"}
+          initialConversationId={conversation?.id}
+          initialTranscript={conversation?.transcript}
+          voiceEnabled={voiceEnabled}
+          bottomLeft={<WeatherChip />}
+          bottomRight={<BriefingButton />}
+        />
+      </div>
+
+      <aside aria-label="Activity, memory and systems" className="hidden flex-col gap-3 overflow-y-auto py-5 pr-5 md:flex">
+        <div className="flex flex-col gap-3 xl:hidden">{left("md")}</div>
+        {right("md")}
+      </aside>
+
+      {/* Phone: swipe through the panels under the orb. */}
+      <div role="region" aria-label="Dashboard" className="flex snap-x snap-mandatory items-start gap-3 overflow-x-auto px-4 pb-28 md:hidden [&>*]:w-[85vw] [&>*]:shrink-0 [&>*]:snap-center">
+        {left("sm")}
+        {right("sm")}
+      </div>
     </div>
   );
 }

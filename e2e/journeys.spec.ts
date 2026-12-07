@@ -120,7 +120,7 @@ test("model errors are shown plainly, not as a broken screen", async ({ page }) 
   await expect(page.getByRole("alert").filter({ hasText: "The model is slow to respond" })).toBeVisible();
 });
 
-for (const path of ["/", "/calls", "/meetings", "/reports", "/memory", "/settings", "/offline"]) {
+for (const path of ["/", "/activity", "/calls", "/meetings", "/reports", "/memory", "/settings", "/offline"]) {
   test(`${path} renders without horizontal scrolling and has no serious accessibility issues`, async ({ page }) => {
     const response = await page.goto(path);
     expect(response?.status()).toBeLessThan(500);
@@ -131,3 +131,12 @@ for (const path of ["/", "/calls", "/meetings", "/reports", "/memory", "/setting
     expect(serious).toEqual([]);
   });
 }
+
+test("a quick command asks ULTRON straight away", async ({ page }) => {
+  let body: Record<string, unknown> | null = null;
+  await mockChat(page, [{ type: "conversation", id: "88888888-8888-4888-8888-888888888888" }, { type: "text", delta: "Your calendar isn't connected yet." }, { type: "done" }], (b) => (body = b));
+  await page.goto("/");
+  await page.getByRole("button", { name: /Plan my day/ }).first().click();
+  await expect(page.getByText("Your calendar isn't connected yet.")).toBeVisible();
+  expect(body).toMatchObject({ message: "What's my plan for today?" });
+});

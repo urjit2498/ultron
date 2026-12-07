@@ -65,6 +65,24 @@ A lint rule (M1) forbids importing anything from `src/server/**` into client com
 - Screens: Assistant (orb + conversation), Today (agenda and briefings), Memory (review queue and saved memories), Settings.
 - Responsive from 360 px upward. Installable PWA with a manifest and service worker that caches the shell only, never API responses containing personal data.
 
+### 3.1a Command center and particle orb
+
+- **Home is a command center.** At 1280 px and wider it has three columns:
+  - left: Today and Quick commands
+  - centre: the orb, with the date and time above it
+  - right: Live feed, Memory and Systems with usage
+  Tablets get two columns. Phones keep the full-screen orb, with the panels as swipeable cards below it.
+- **Real data only.** Every panel comes from real data (`src/server/dashboard/load.ts`): the calendar agenda, the audit log turned into plain words (`activity.ts`), pending approvals and suggestions, memory counts, connection states, and spend against the cap. Each source has a 3–3.5 s timeout, and an empty panel shows the action that fills it. There are no simulated gauges or agents.
+- **Quick commands** send a `ultron:command` window event, which the assistant handles: start voice, ask, or open the keyboard with text filled in.
+- **Weather** comes from `/api/weather`, which calls Open-Meteo (no key) with the device location for that request only. It's hidden when location is denied.
+- **The orb** is a WebGL 1 point cloud with no library:
+  - 14k particles on desktop, 5k on phones and low-core devices, plus about 170 filament strands
+  - in the vertex shader, simplex noise churns the cloud and swirls the inner particles, and the live `--orb-level` ripples the surface
+  - each of the six states has its own parameters (`particle-params.ts`), and the renderer eases between them
+  - additive blending, a white-hot core fading through `#E5243B` to transparent, and amber for errors
+  - it pauses when the tab is hidden or the orb is off-screen, and draws one still frame under reduced motion
+  - without WebGL, the CSS orb stays in place
+
 ### 3.2 API layer
 
 - Next.js route handlers under `src/app/api/**`, all server-only.

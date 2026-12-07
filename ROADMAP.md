@@ -1,5 +1,7 @@
 # ULTRON Roadmap
 
+> **Command center:** Home is now a real-data dashboard with the WebGL particle orb (see ARCHITECTURE §3.1a).
+>
 > **Status:** M1 (PR #1) and M2 Voice (PR #2) merged. Assistant mode built. M3–M6 and the planned additions (profile, skills, Telegram) are not started. Each milestone begins only after the owner approves it.
 
 Milestones are ordered so that every one ships something usable and builds on the previous one. Module paths refer to the layout in [ARCHITECTURE.md](ARCHITECTURE.md#3-modules).

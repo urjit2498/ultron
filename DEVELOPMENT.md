@@ -121,7 +121,7 @@ Development:
 | `@playwright/test`, `@axe-core/playwright` | End-to-end journeys in a real browser and automated WCAG checks (M6). |
 | `@types/node`, `@types/react`, `@types/react-dom` | Type definitions. |
 
-No other dependencies. Icons are inline SVG; fonts come from `next/font` (Geist). M2 voice adds none: ElevenLabs is called over plain `fetch` from `src/server/voice/elevenlabs.ts`, and the browser uses the built-in MediaRecorder and Web Audio APIs.
+No other dependencies. Icons are inline SVG; fonts come from `next/font` (Geist). The particle orb is plain WebGL (`src/components/orb/particle-renderer.ts`, about 200 lines, with MIT-licensed simplex noise inlined) rather than three.js. That saves about 150 KB of client JS, keeps the bundle within budget, and the effect only needs one point draw and one line draw. In development, `/dev/orb` shows all six states side by side; it returns 404 in production. M2 voice adds none: ElevenLabs is called over plain `fetch` from `src/server/voice/elevenlabs.ts`, and the browser uses the built-in MediaRecorder and Web Audio APIs.
 
 ## Conventions
 
