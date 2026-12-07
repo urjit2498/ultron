@@ -45,6 +45,7 @@ The server validates the environment when it starts (`src/instrumentation.ts` â†
 | `ELEVENLABS_API_KEY` | Voice. Needs the Text to Speech, Speech to Text and Voices (read) permissions | M2 |
 | `ELEVENLABS_VOICE_ID` | Default voice (George); the owner can change it in Settings | M2 |
 | `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_STT_MODEL` | ElevenLabs model ids for speech and transcription | M2 |
+| `GOOGLE_MAPS_API_KEY` | Optional. Traffic-aware routes and place search (Places API (New), Routes API, Geocoding API). Without it: OpenStreetMap | Assistant mode |
 | `TOKEN_ENCRYPTION_KEY` | OAuth tokens at rest (32 bytes, base64) | M4 |
 | `YOUTUBE_API_KEY` | YouTube Data API | M5 |
 
@@ -69,8 +70,9 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, tests and a secret-free bu
 ```
 src/
   app/                  routes: (app)/ pages behind sign-in, signin/, api/chat, api/auth
-  components/           client UI: orb, shell (nav rail / bottom bar), chat, voice engine, settings, empty states
+  components/           client UI: orb, shell (nav rail / bottom bar), assistant view, voice engine, settings, empty states
   lib/chat-events.ts    event types + NDJSON reader shared by server and client
+  lib/voice/            sentence chunking, audio level, voice activity detection (pure, tested)
   server/               server-only (each module imports "server-only")
     config/env.ts       env validation
     auth/               Auth.js config, allowlist, token encryption
@@ -80,7 +82,8 @@ src/
     tools/              registry with risk levels + built-in tools
     audit/              append-only audit writer
     status/             real connection status for Settings
-    voice/              ElevenLabs speech-to-text / text-to-speech client and limits
+    voice/              ElevenLabs speech-to-text / text-to-speech client, limits, transcript cleanup
+    geo/                place search and driving routes: Google Maps Platform or OpenStreetMap
     settings/           validated owner preferences (e.g. chosen voice)
 drizzle/                SQL migrations (generated + custom)
 ```

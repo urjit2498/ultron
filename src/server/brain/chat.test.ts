@@ -223,3 +223,36 @@ describe("runChatTurn", () => {
     expect(audits).toEqual([{ actor: "assistant", action: "chat.turn", outcome: "failure", summary: "Error: upstream 500" }]);
   });
 });
+
+describe("tool context", () => {
+  it("passes the turn's location to tools and tells the model it is shared", async () => {
+    const seen: unknown[] = [];
+    const registry = new ToolRegistry().register({
+      name: "where",
+      description: "location",
+      risk: "read",
+      parameters: { type: "object", properties: {} },
+      schema: z.object({}),
+      describe: () => "Read your current location",
+      run: async (_args, context) => void seen.push(context),
+    });
+    const { deps, provider } = setup([[{ type: "tool-call", call: { id: "c1", name: "where", args: {} } }], [{ type: "text", delta: "ok" }]], registry);
+    await collect(runChatTurn(deps, { message: "where am I", context: { location: { latitude: 23, longitude: 72.6 } } }));
+    expect(seen).toEqual([{ location: { latitude: 23, longitude: 72.6 } }]);
+    expect(provider.requests[0]?.system).toMatch(/location is shared/);
+  });
+
+  it("abandons a model call that stalls", async () => {
+    const { deps } = setup([]);
+    deps.roundTimeoutMs = 20;
+    deps.provider = {
+      ...deps.provider,
+      async *stream(request) {
+        await new Promise((_, reject) => request.signal?.addEventListener("abort", () => reject(request.signal?.reason)));
+        yield { type: "done" };
+      },
+    };
+    const events = await collect(runChatTurn(deps, { message: "hi" }));
+    expect(events.at(-1)).toEqual({ type: "error", message: "The model is slow to respond right now. Try again." });
+  });
+});

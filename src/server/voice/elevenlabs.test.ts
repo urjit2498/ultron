@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElevenLabsClient, VoiceProviderError } from "./elevenlabs";
 import { checkAudio, MAX_AUDIO_BYTES, voiceErrorMessage } from "./limits";
+import { cleanTranscript } from "./transcript";
 
 const config = { apiKey: "sk_test_key", ttsModel: "tts-model", sttModel: "stt-model" };
 
@@ -74,5 +75,27 @@ describe("voice limits", () => {
     expect(voiceErrorMessage(401, null)).toMatch(/rejected/);
     expect(voiceErrorMessage(429, null)).toMatch(/rate-limiting/);
     expect(voiceErrorMessage(500, null)).toMatch(/failed/);
+  });
+});
+
+describe("cleanTranscript", () => {
+  it("removes non-speech annotations in any language", () => {
+    expect(cleanTranscript("what is the distance to [अधिसूचना की आवाज़] Kalupur Railway Station?")).toBe("what is the distance to Kalupur Railway Station?");
+    expect(cleanTranscript("[music] hello (laughs) there")).toBe("hello there");
+  });
+
+  it("keeps ordinary parentheses", () => {
+    expect(cleanTranscript("book a table (for two) tonight")).toBe("book a table (for two) tonight");
+  });
+
+  it("fixes misheard wake names at the start only", () => {
+    expect(cleanTranscript("Hey Alton, what time is it?")).toBe("Hey ULTRON, what time is it?");
+    expect(cleanTranscript("ultra what's the weather")).toBe("ULTRON what's the weather");
+    expect(cleanTranscript("I met Elton yesterday")).toBe("I met Elton yesterday");
+  });
+
+  it("keeps Hindi and Hinglish text intact", () => {
+    expect(cleanTranscript("Hey Altron, aaj ka plan kya hai?")).toBe("Hey ULTRON, aaj ka plan kya hai?");
+    expect(cleanTranscript("मुझे स्टेशन जाना है")).toBe("मुझे स्टेशन जाना है");
   });
 });

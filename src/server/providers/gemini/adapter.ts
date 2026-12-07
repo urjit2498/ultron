@@ -1,5 +1,5 @@
 import type { Content, GenerateContentParameters, GenerateContentResponse, GoogleGenAI, Part } from "@google/genai";
-import type { ChatMessage, GenerateRequest, GenerateResult, ModelProvider, StreamEvent, ToolCall } from "../types";
+import type { ChatMessage, GenerateRequest, GenerateResult, ModelProvider, SearchResult, StreamEvent, ToolCall } from "../types";
 
 /** The subset of the Gemini SDK this adapter uses; injectable for tests. */
 export type GeminiModels = Pick<GoogleGenAI["models"], "generateContent" | "generateContentStream" | "embedContent">;
@@ -94,6 +94,34 @@ export function createGeminiProvider(models: GeminiModels, config: GeminiConfig)
         for (const call of toToolCalls(chunk)) yield { type: "tool-call", call };
       }
       yield { type: "done" };
+    },
+
+    async search(query): Promise<SearchResult> {
+      // Grounding runs as its own request: built-in tools are kept separate from function calling.
+      try {
+        const response = await models.generateContent({
+          model: config.chatModel,
+          contents: [{ role: "user", parts: [{ text: `${query}
+
+Answer in two or three plain sentences.` }] }],
+          config: { tools: [{ googleSearch: {} }] },
+        });
+        const sources = (response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [])
+          .map((chunk) => chunk.web)
+          .filter((web): web is { uri: string; title?: string } => typeof web?.uri === "string")
+          .slice(0, 5)
+          .map((web) => ({ title: web.title ?? web.uri, url: web.uri }));
+        return { answer: textOf(response), sources };
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        if (status === 429 || status === 403) {
+          return {
+            error: "search_unavailable",
+            hint: "Google Search grounding isn't available on this Gemini API key's plan. Turning on billing (paid tier) for the key's Google Cloud project enables it.",
+          };
+        }
+        return { error: "search_failed", hint: "Web search failed; try again shortly." };
+      }
     },
 
     async embed(texts) {

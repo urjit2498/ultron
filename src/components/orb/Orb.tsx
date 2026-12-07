@@ -20,7 +20,7 @@ const CORE: Record<OrbState, string> = {
   error: "from-accent/40 to-transparent",
 };
 
-const sizes = { sm: "size-10", md: "size-28", lg: "size-44 md:size-56" } as const;
+const sizes = { sm: "size-10", md: "size-28", lg: "size-44 md:size-56", xl: "size-56 sm:size-64 md:size-72" } as const;
 
 /** States in which the orb follows live audio level (mic while listening, ULTRON's voice while speaking). */
 const REACTIVE: OrbState[] = ["listening", "speaking"];

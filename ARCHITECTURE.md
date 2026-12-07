@@ -112,12 +112,22 @@ mic ──MediaRecorder──▶ POST /api/voice/transcribe ──▶ ElevenLabs
 
 - **Server-only key.** `src/server/voice/elevenlabs.ts` calls the REST API with `fetch` (no SDK). Routes check the owner session, validate input (audio type and size, text length) and map provider failures (missing permission, bad key, rate limit) to plain messages. The browser never sees the key.
 - **Configuration.** Voice is on only when `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_TTS_MODEL` and `ELEVENLABS_STT_MODEL` are all set. The chosen voice is stored in the `settings` table (`voice.id`), defaulting to `ELEVENLABS_VOICE_ID`.
-- **Turn flow.** Push-to-talk: tap to record, tap to send (auto-stop at 60 s). The transcript runs through the normal brain turn with `inputMode: "voice"`, which adds a "short, speakable reply" instruction and marks both messages `input_mode = voice` (that is what the Calls screen lists).
+- **Turn flow (hands-free since assistant mode).** Tap the orb once to start a session. The mic stays open with echo cancellation; an energy-based voice activity detector (`src/lib/voice/vad.ts`, adaptive noise floor) sends the utterance after about 1 s of silence, ULTRON answers, then listening resumes by itself. Speaking over ULTRON for ~300 ms interrupts it (barge-in). About 20 s with no speech, or another tap, ends the session.
+- **Transcript cleanup.** ElevenLabs is asked not to tag audio events, and `cleanTranscript` strips any bracketed non-speech labels and normalises misheard wake names ("Hey Alton" → "Hey ULTRON"). Language is auto-detected (English, Hindi, Hinglish).
+- **Earlier push-to-talk detail.** The transcript runs through the normal brain turn with `inputMode: "voice"`, which adds a "short, speakable reply" instruction and marks both messages `input_mode = voice` (that is what the Calls screen lists).
 - **Low latency.** The reply is split into sentences while it streams; each sentence is synthesised as soon as it is complete and played in order, with the next one fetched while the current one plays.
 - **Interruption.** Any tap while thinking or speaking aborts the chat stream, cancels queued speech and stops playback.
 - **Reactive orb.** A single `AnalyserNode` measures the mic (listening) or the playback (speaking); the RMS level is smoothed and written to the orb's `--orb-level` CSS variable each animation frame, so React does not re-render per frame. `prefers-reduced-motion` disables the movement.
 - **Fallbacks.** No MediaRecorder, denied mic, or voice not configured → text chat is unchanged.
 - **Later.** Streaming partial transcripts (realtime STT via single-use tokens), hands-free voice activity detection, and wake word are follow-ups, not built.
+
+### 3.5a Assistant tools: location, travel and web search
+
+- **Per-turn context.** The browser may attach the device location to a chat request, only after the owner allows it. It is validated, handed to tools for that turn through `ToolContext`, and never stored or logged.
+- **`get_current_location`** (read) returns the coordinates and an area name. **`get_travel_info`** (read) resolves a place by name near the owner and returns road distance and driving time.
+- **Geo provider** (`src/server/geo/`): Google Maps Platform (Places API (New) Text Search, Routes API `computeRoutes`, Geocoding API; traffic-aware) when `GOOGLE_MAPS_API_KEY` is set, otherwise OpenStreetMap (Nominatim plus the public OSRM router; no key, no live traffic). With OpenStreetMap, the place name and coordinates are sent to those services for the lookup.
+- **`web_search`** (read) asks the model provider for a grounded answer (`ModelProvider.search`). For Gemini that's Google Search grounding, run as a separate request so built-in tools never mix with function calling. It needs a billed (paid-tier) Gemini API project; on the free tier it returns a clear "not enabled" result, which ULTRON relays.
+- **Stall guard.** Each model call in a turn is abandoned after 60 s of no completion, so a hung upstream can't freeze the assistant.
 
 ### 3.6 Memory
 

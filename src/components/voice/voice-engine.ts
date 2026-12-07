@@ -2,39 +2,42 @@
 
 import { levelFromTimeDomain, smoothLevel } from "@/lib/voice/level";
 
-const MAX_RECORDING_MS = 60_000;
 const RECORDER_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
 
 export type VoiceEngineEvents = {
   /** True while ULTRON's audio is playing. */
   onSpeakingChange(speaking: boolean): void;
-  /** Recording hit the length limit and stopped itself. */
-  onAutoStop(): void;
+  /** Called every animation frame while the mic is open, with the smoothed mic level (0..1). */
+  onMicFrame(level: number, now: number): void;
   onError(message: string): void;
 };
 
 /**
- * Browser-side voice: microphone capture, sequential playback of spoken chunks, and a
- * live level written straight to the orb's CSS variable (no React re-render per frame).
+ * Browser-side voice for a hands-free session: an open microphone (echo-cancelled so ULTRON
+ * doesn't hear itself), per-utterance recordings, sequential playback of spoken chunks, and a
+ * live level written straight to the orb's `--orb-level` CSS variable (no React render per frame).
  * The ElevenLabs key never reaches here: audio comes from /api/voice/*.
  */
 export class VoiceEngine {
   private ctx: AudioContext | null = null;
-  private analyser: AnalyserNode | null = null;
+  private micAnalyser: AnalyserNode | null = null;
+  private outAnalyser: AnalyserNode | null = null;
+  private micData = new Uint8Array(1024);
+  private outData = new Uint8Array(1024);
+  private micLevel = 0;
+  private outLevel = 0;
   private frame = 0;
-  private level = 0;
   private levelTarget: HTMLElement | null = null;
 
   private stream: MediaStream | null = null;
   private recorder: MediaRecorder | null = null;
   private chunks: Blob[] = [];
-  private autoStop: ReturnType<typeof setTimeout> | null = null;
 
   private queue: Promise<Blob | null>[] = [];
   private playing = false;
   private current: HTMLAudioElement | null = null;
   private speakAbort = new AbortController();
-  private onDrained: (() => void) | null = null;
+  private drainWaiters: (() => void)[] = [];
 
   constructor(private readonly events: VoiceEngineEvents) {}
 
@@ -46,53 +49,62 @@ export class VoiceEngine {
     this.levelTarget = el;
   }
 
-  // ---- Recording -------------------------------------------------------
+  get micOpen(): boolean {
+    return this.stream !== null;
+  }
 
-  async startRecording(): Promise<void> {
+  // ---- Microphone ------------------------------------------------------
+
+  async openMic(): Promise<void> {
+    if (this.stream) return;
     const ctx = this.audioContext();
     if (ctx.state === "suspended") await ctx.resume();
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const mimeType = RECORDER_TYPES.find((t) => MediaRecorder.isTypeSupported(t));
-    this.recorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined);
-    this.chunks = [];
-    this.recorder.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
-    this.recorder.start(250);
-    this.meter(ctx.createMediaStreamSource(this.stream));
-    this.autoStop = setTimeout(() => this.events.onAutoStop(), MAX_RECORDING_MS);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    ctx.createMediaStreamSource(this.stream).connect(analyser);
+    this.micAnalyser = analyser;
+    this.startLoop();
   }
 
-  /** Stops recording and returns the clip (null if nothing was captured). */
-  stopRecording(): Promise<Blob | null> {
+  closeMic() {
+    this.discardClip();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    this.micAnalyser = null;
+    this.micLevel = 0;
+    if (!this.playing) this.stopLoop();
+  }
+
+  /** Starts recording one utterance on the open mic. */
+  startClip() {
+    if (!this.stream || this.recorder) return;
+    const mimeType = RECORDER_TYPES.find((t) => MediaRecorder.isTypeSupported(t));
+    const recorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined);
+    this.chunks = [];
+    recorder.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
+    recorder.start(250);
+    this.recorder = recorder;
+  }
+
+  /** Finishes the current utterance and returns it (null if nothing was captured). */
+  stopClip(): Promise<Blob | null> {
     const recorder = this.recorder;
-    if (!recorder || recorder.state === "inactive") {
-      this.releaseMic();
-      return Promise.resolve(null);
-    }
+    this.recorder = null;
+    if (!recorder || recorder.state === "inactive") return Promise.resolve(null);
     return new Promise((resolve) => {
-      recorder.onstop = () => {
-        const blob = this.chunks.length ? new Blob(this.chunks, { type: recorder.mimeType || "audio/webm" }) : null;
-        this.releaseMic();
-        resolve(blob);
-      };
+      recorder.onstop = () => resolve(this.chunks.length ? new Blob(this.chunks, { type: recorder.mimeType || "audio/webm" }) : null);
       recorder.stop();
     });
   }
 
-  cancelRecording() {
-    if (this.recorder && this.recorder.state !== "inactive") {
-      this.recorder.onstop = null;
-      this.recorder.stop();
-    }
-    this.releaseMic();
-  }
-
-  private releaseMic() {
-    if (this.autoStop) clearTimeout(this.autoStop);
-    this.autoStop = null;
-    this.stream?.getTracks().forEach((t) => t.stop());
-    this.stream = null;
+  discardClip() {
+    const recorder = this.recorder;
     this.recorder = null;
-    this.stopMeter();
+    if (recorder && recorder.state !== "inactive") {
+      recorder.onstop = null;
+      recorder.stop();
+    }
   }
 
   // ---- Speaking --------------------------------------------------------
@@ -118,13 +130,7 @@ export class VoiceEngine {
   /** Resolves once everything queued so far has been spoken (or interrupted). */
   whenDrained(): Promise<void> {
     if (!this.playing && this.queue.length === 0) return Promise.resolve();
-    return new Promise((resolve) => {
-      const previous = this.onDrained;
-      this.onDrained = () => {
-        previous?.();
-        resolve();
-      };
-    });
+    return new Promise((resolve) => this.drainWaiters.push(resolve));
   }
 
   /** Stops speech immediately and drops anything queued. */
@@ -146,16 +152,22 @@ export class VoiceEngine {
     if (!this.playing) {
       this.playing = true;
       this.events.onSpeakingChange(true);
+      this.startLoop();
     }
     const blob = await next;
-    if (!blob || !this.playing) return this.playing ? this.playNext() : undefined;
+    if (!this.playing) return;
+    if (!blob) return this.playNext();
 
     const ctx = this.audioContext();
     if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
     const audio = new Audio(URL.createObjectURL(blob));
     this.current = audio;
     const source = ctx.createMediaElementSource(audio);
-    this.meter(source, true);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(analyser);
+    analyser.connect(ctx.destination);
+    this.outAnalyser = analyser;
     audio.onended = audio.onerror = () => {
       URL.revokeObjectURL(audio.src);
       source.disconnect();
@@ -173,51 +185,56 @@ export class VoiceEngine {
   }
 
   private finishPlayback() {
-    this.stopMeter();
+    this.outAnalyser = null;
+    this.outLevel = 0;
     if (this.playing) {
       this.playing = false;
       this.events.onSpeakingChange(false);
     }
-    const done = this.onDrained;
-    this.onDrained = null;
-    done?.();
+    if (!this.stream) this.stopLoop();
+    const waiters = this.drainWaiters;
+    this.drainWaiters = [];
+    waiters.forEach((w) => w());
   }
 
-  // ---- Level meter -----------------------------------------------------
+  // ---- Level loop ------------------------------------------------------
 
   private audioContext(): AudioContext {
     this.ctx ??= new AudioContext();
     return this.ctx;
   }
 
-  private meter(source: AudioNode, audible = false) {
-    const ctx = this.audioContext();
-    this.analyser?.disconnect();
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 1024;
-    source.connect(analyser);
-    if (audible) analyser.connect(ctx.destination);
-    this.analyser = analyser;
-    const data = new Uint8Array(analyser.fftSize);
-    cancelAnimationFrame(this.frame);
+  private startLoop() {
+    if (this.frame) return;
     const tick = () => {
-      analyser.getByteTimeDomainData(data);
-      this.level = smoothLevel(this.level, levelFromTimeDomain(data));
-      this.levelTarget?.style.setProperty("--orb-level", this.level.toFixed(3));
+      const now = performance.now();
+      if (this.micAnalyser) {
+        this.micAnalyser.getByteTimeDomainData(this.micData);
+        this.micLevel = smoothLevel(this.micLevel, levelFromTimeDomain(this.micData));
+      }
+      if (this.outAnalyser) {
+        this.outAnalyser.getByteTimeDomainData(this.outData);
+        this.outLevel = smoothLevel(this.outLevel, levelFromTimeDomain(this.outData));
+      }
+      // The orb follows ULTRON's voice while it speaks, otherwise the owner's mic.
+      const shown = this.playing ? this.outLevel : this.micLevel;
+      this.levelTarget?.style.setProperty("--orb-level", shown.toFixed(3));
+      if (this.micAnalyser) this.events.onMicFrame(this.micLevel, now);
       this.frame = requestAnimationFrame(tick);
     };
-    tick();
+    this.frame = requestAnimationFrame(tick);
   }
 
-  private stopMeter() {
+  private stopLoop() {
     cancelAnimationFrame(this.frame);
-    this.level = 0;
+    this.frame = 0;
     this.levelTarget?.style.setProperty("--orb-level", "0");
   }
 
   dispose() {
     this.interrupt();
-    this.cancelRecording();
+    this.closeMic();
+    this.stopLoop();
     void this.ctx?.close();
     this.ctx = null;
   }

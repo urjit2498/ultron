@@ -43,9 +43,15 @@ export type StreamEvent =
   | { type: "tool-call"; call: ToolCall }
   | { type: "done" };
 
+export type SearchResult =
+  | { answer: string; sources: { title: string; url: string }[] }
+  | { error: "search_unavailable" | "search_failed"; hint: string };
+
 export interface ModelProvider {
   readonly id: string;
   generate(request: GenerateRequest): Promise<GenerateResult>;
   stream(request: GenerateRequest): AsyncIterable<StreamEvent>;
   embed(texts: string[]): Promise<number[][]>;
+  /** A short answer grounded in live web results, when the provider supports it. */
+  search?(query: string): Promise<SearchResult>;
 }
