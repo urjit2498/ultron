@@ -110,3 +110,23 @@ describe("Gemini grounded search", () => {
     expect(await createGeminiProvider(models, { chatModel: "m" }).search!("x")).toMatchObject({ error: "search_unavailable" });
   });
 });
+
+describe("fallback model", () => {
+  it("retries once on the fallback when the main model is overloaded", async () => {
+    const generateContent = vi.fn(async (req: GenerateContentParameters) => {
+      if (req.model === "main") throw Object.assign(new Error("busy"), { status: 503 });
+      return response([{ text: "from fallback" }]);
+    });
+    const provider = createGeminiProvider(fakeModels({ generateContent }), { chatModel: "main", fallbackChatModel: "backup" });
+    expect((await provider.generate({ messages: [{ role: "user", content: "hi" }] })).text).toBe("from fallback");
+    expect(generateContent.mock.calls.map((c) => c[0].model)).toEqual(["main", "backup"]);
+  });
+
+  it("does not retry other errors or when no fallback is set", async () => {
+    const bad = vi.fn(async () => Promise.reject(Object.assign(new Error("bad request"), { status: 400 })));
+    await expect(createGeminiProvider(fakeModels({ generateContent: bad }), { chatModel: "main", fallbackChatModel: "backup" }).generate({ messages: [] })).rejects.toThrow("bad request");
+    expect(bad).toHaveBeenCalledTimes(1);
+    const busy = vi.fn(async () => Promise.reject(Object.assign(new Error("busy"), { status: 503 })));
+    await expect(createGeminiProvider(fakeModels({ generateContent: busy }), { chatModel: "main" }).generate({ messages: [] })).rejects.toThrow("busy");
+  });
+});

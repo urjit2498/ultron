@@ -1,6 +1,9 @@
 import type { AuditWriter } from "@/server/audit/log";
 import type { ChatMessage, ModelProvider, ToolCall } from "@/server/providers/types";
 import type { ApprovalService } from "@/server/approvals/service";
+import { matchSkill, runningSkillSection, skillCatalogue } from "@/server/skills/match";
+import type { Skill, SkillMatch, SkillSource } from "@/server/skills/types";
+import type { ToolDefinition } from "@/server/providers/types";
 import type { ToolContext, ToolRegistry } from "@/server/tools/registry";
 import type { ChatEvent } from "@/lib/chat-events";
 import type { ConversationStore, InputMode } from "./store";
@@ -24,6 +27,8 @@ export type BrainDeps = {
   memory?: MemoryContext;
   /** Enables write tools: they create an approval instead of running. Without it they're refused. */
   approvals?: Pick<ApprovalService, "request">;
+  /** The owner's skills. Without it, no skill can start. */
+  skills?: SkillSource;
   /** Called after a successful turn (e.g. to suggest memories). Must not throw. */
   onTurnComplete?: (turn: CompletedTurn) => void;
   roundTimeoutMs?: number;
@@ -44,6 +49,25 @@ const MAX_TOOL_ROUNDS = 3;
 export const ROUND_TIMEOUT_MS = 60_000;
 
 const MEMORY_TIMEOUT_MS = 5000;
+const SKILLS_TIMEOUT_MS = 6000;
+
+/** Handled by the brain itself: switches the turn into a skill. */
+export const START_SKILL = "start_skill";
+
+function startSkillDefinition(skills: Skill[]): ToolDefinition {
+  return {
+    name: START_SKILL,
+    description: "Starts one of the owner's skills by name when their request clearly fits it. Pass anything the skill needs (such as a link) as input.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", enum: skills.map((s) => s.name), description: "The skill to start" },
+        input: { type: "string", description: "Optional input for the skill" },
+      },
+      required: ["name"],
+    },
+  };
+}
 
 export class ConversationNotFoundError extends Error {}
 
@@ -85,14 +109,34 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
   const context: ToolContext = { ...input.context, conversationId };
   // Memory helps but must never hold up a reply.
   const memory = deps.memory ? await withTimeout(deps.memory.contextFor(input.message), MEMORY_TIMEOUT_MS, "") : "";
-  const system = systemPrompt(inputMode, { locationShared: !!context.location, now: new Date(), memory });
+  const baseSystem = systemPrompt(inputMode, { locationShared: !!context.location, now: new Date(), memory });
+
+  // Skills: a trigger phrase starts one before the model runs; otherwise the model may pick one.
+  const skillList = deps.skills ? (await withTimeout(deps.skills.list(), SKILLS_TIMEOUT_MS, [] as Skill[])).filter((s) => s.enabled) : [];
+  let activeRegistry = registry;
+  let running: SkillMatch | null = null;
+  let skillSection = skillCatalogue(skillList);
+  const activate = async (match: SkillMatch): Promise<ChatEvent> => {
+    running = match;
+    activeRegistry = registry.restrictTo(match.skill.allowedTools.filter((name) => name !== START_SKILL));
+    skillSection = runningSkillSection(match, activeRegistry.names());
+    await audit({ actor: "assistant", action: "skill.run", tool: match.skill.name, outcome: "success", summary: match.input ? `Input: ${match.input.slice(0, 200)}` : undefined });
+    void deps.skills?.markRun(match.skill.id).catch(() => undefined);
+    return { type: "skill", name: match.skill.name };
+  };
+  const triggered = matchSkill(input.message, skillList);
+  if (triggered) yield await activate(triggered);
+  const system = () => (skillSection ? `${baseSystem}
+
+${skillSection}` : baseSystem);
 
   await store.appendMessage(conversationId, "user", input.message, inputMode);
   const history = await store.recentMessages(conversationId, HISTORY_LIMIT);
   const working: ChatMessage[] = history.map((m) => ({ role: m.role, content: m.content }));
   // read and internal tools run automatically; write tools are offered only when approvals exist,
-  // and then never run here — they wait for the owner.
-  const tools = registry.definitions({ maxRisk: deps.approvals ? "write" : "internal" });
+  // and then never run here — they wait for the owner. A running skill narrows this to its own tools.
+  const maxRisk = deps.approvals ? "write" : "internal";
+  const tools = () => [...activeRegistry.definitions({ maxRisk }), ...(skillList.length && !running ? [startSkillDefinition(skillList)] : [])];
 
   let reply = "";
   try {
@@ -100,10 +144,10 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
       let roundText = "";
       const calls: ToolCall[] = [];
       // On the last round tools are withheld so the model must answer in text.
-      const offered = round < MAX_TOOL_ROUNDS ? tools : [];
+      const offered = round < MAX_TOOL_ROUNDS ? tools() : [];
       const deadline = AbortSignal.timeout(deps.roundTimeoutMs ?? ROUND_TIMEOUT_MS);
       const signal = AbortSignal.any([deadline, ...(input.signal ? [input.signal] : [])]);
-      for await (const event of withDeadline(provider.stream({ system, messages: working, tools: offered, signal }), signal)) {
+      for await (const event of withDeadline(provider.stream({ system: system(), messages: working, tools: offered, signal }), signal)) {
         if (event.type === "text") {
           roundText += event.delta;
           reply += event.delta;
@@ -116,7 +160,19 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
 
       working.push({ role: "assistant", content: roundText, toolCalls: calls });
       for (const call of calls) {
-        const { result, event } = await executeCall(deps, call, context);
+        if (call.name === START_SKILL) {
+          const wanted = String(call.args.name ?? "").toLowerCase();
+          const skill = running ? null : skillList.find((s) => s.name.toLowerCase() === wanted);
+          if (!skill) {
+            working.push({ role: "tool", toolCallId: call.id, name: call.name, result: { error: running ? "a skill is already running" : "unknown_skill" } });
+            continue;
+          }
+          const event = await activate({ skill, input: String(call.args.input ?? "").slice(0, 500) });
+          working.push({ role: "tool", toolCallId: call.id, name: call.name, result: { started: skill.name, tools: activeRegistry.names() } });
+          yield event;
+          continue;
+        }
+        const { result, event } = await executeCall(deps, activeRegistry, call, context);
         working.push({ role: "tool", toolCallId: call.id, name: call.name, result });
         yield event;
       }
@@ -147,10 +203,11 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
 
 async function executeCall(
   deps: BrainDeps,
+  registry: ToolRegistry,
   call: ToolCall,
   context: ToolContext,
 ): Promise<{ result: unknown; event: ChatEvent }> {
-  const { registry, audit } = deps;
+  const { audit } = deps;
   const decision = registry.decide(call.name, call.args);
 
   if (decision.kind === "rejected") {

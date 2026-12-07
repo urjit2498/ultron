@@ -53,6 +53,23 @@ export class ToolRegistry {
     return this;
   }
 
+  /**
+   * A registry holding only the named tools (unknown names are ignored). Used by skills: it narrows
+   * what can run, and each tool keeps its own risk level, so approvals still apply.
+   */
+  restrictTo(names: string[]): ToolRegistry {
+    const narrowed = new ToolRegistry();
+    for (const name of names) {
+      const tool = this.tools.get(name);
+      if (tool) narrowed.register(tool);
+    }
+    return narrowed;
+  }
+
+  names(): string[] {
+    return [...this.tools.keys()];
+  }
+
   get(name: string): Tool | undefined {
     return this.tools.get(name);
   }

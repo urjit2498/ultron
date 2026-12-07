@@ -156,3 +156,17 @@ export const usageDaily = pgTable(
   },
   (t) => [primaryKey({ columns: [t.day, t.metric] })],
 );
+
+/** Owner-written reusable procedures: instructions, trigger phrases and the only tools they may use. */
+export const skills = pgTable("skills", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  description: text("description").notNull().default(""),
+  instructions: text("instructions").notNull(),
+  triggers: text("triggers").array().notNull().default([]),
+  allowedTools: text("allowed_tools").array().notNull().default([]),
+  enabled: boolean("enabled").notNull().default(true),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
