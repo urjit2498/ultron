@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Fo
 import { Orb, type OrbState } from "@/components/orb/Orb";
 import { VoiceEngine } from "@/components/voice/voice-engine";
 import { readEvents } from "@/lib/chat-events";
+import { parseDecision } from "@/lib/decision";
 import { BargeInDetector, VoiceActivityDetector } from "@/lib/voice/vad";
 import { SentenceChunker } from "@/lib/voice/sentences";
 import { useLocation } from "./useLocation";
@@ -44,6 +45,8 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
   const [historyOpen, setHistoryOpen] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  const [approval, setApproval] = useState<{ id: string; description: string } | null>(null);
+  const approvalRef = useRef<{ id: string; description: string } | null>(null);
 
   const micSupported = useSyncExternalStore(noSubscribe, VoiceEngine.supported, () => false);
   const voiceReady = voiceEnabled && micSupported;
@@ -117,6 +120,10 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
             if (turn !== turnRef.current) break;
             if (event.type === "conversation") conversationRef.current = event.id;
             else if (event.type === "tool") setActivity(event.status === "ran" ? (event.description ?? null) : null);
+            else if (event.type === "approval") {
+              approvalRef.current = { id: event.id, description: event.description };
+              setApproval(approvalRef.current);
+            }
             else if (event.type === "error") {
               failed = true;
               setError(event.message);
@@ -153,6 +160,43 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
 
   // ---- Hands-free session -----------------------------------------------------------------
 
+  /** Sends the owner's yes/no for the pending action; ULTRON says the outcome. */
+  const decideApproval = useCallback(
+    async (decision: "approve" | "reject", spoken: boolean) => {
+      const pending = approvalRef.current;
+      if (!pending) return;
+      const turn = ++turnRef.current;
+      approvalRef.current = null;
+      setApproval(null);
+      if (fadeTimer.current) clearTimeout(fadeTimer.current);
+      setError(null);
+      setCaptionVisible(true);
+      setReply("");
+      go("thinking");
+      let message = "That didn't go through. Try again.";
+      try {
+        const response = await fetch(`/api/approvals/${pending.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        if (body?.message) message = body.message;
+      } catch {
+        // keep the generic message
+      }
+      if (turn !== turnRef.current) return;
+      setReply(message);
+      setTranscript((t) => [...t, { id: nextId(), role: "assistant", content: message }]);
+      const engine = engineRef.current;
+      if (spoken && engine) {
+        engine.speak(message);
+        await engine.whenDrained();
+        if (turn !== turnRef.current) return;
+      }
+      fadeTimer.current = setTimeout(() => setCaptionVisible(false), CAPTION_FADE_MS);
+      if (engine?.micOpen) beginListening();
+      else go("off");
+    },
+    [go, beginListening],
+  );
+
   const endSession = useCallback(() => {
     turnRef.current++;
     abortRef.current?.abort();
@@ -180,6 +224,12 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
         return beginListening();
       }
       if (!body?.text) return beginListening();
+      const decision = approvalRef.current ? parseDecision(body.text) : null;
+      if (decision) {
+        setYouSaid(body.text);
+        await decideApproval(decision, true);
+        return;
+      }
       await runTurn(body.text, "voice");
     } catch {
       if (turn === turnRef.current) {
@@ -187,7 +237,7 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
         beginListening();
       }
     }
-  }, [beginListening, go, runTurn]);
+  }, [beginListening, go, runTurn, decideApproval]);
 
   /** The owner spoke over ULTRON: stop everything and listen. */
   const bargeIn = useCallback(() => {
@@ -270,6 +320,12 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
     abortRef.current?.abort();
     engineRef.current?.interrupt();
     engineRef.current?.discardClip();
+    const decision = approvalRef.current ? parseDecision(text) : null;
+    if (decision) {
+      setYouSaid(text);
+      void decideApproval(decision, false);
+      return;
+    }
     void runTurn(text, "text");
   }
 
@@ -282,8 +338,9 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
     setHistoryOpen(false);
   }
 
-  const orbState: OrbState = error && phase === "off" ? "error" : phase === "off" ? "idle" : phase === "transcribing" ? "thinking" : phase;
-  const label = error && phase === "off" ? "Something went wrong" : HINT[phase];
+  const orbState: OrbState =
+    error && phase === "off" ? "error" : approval && phase === "off" ? "awaiting-approval" : phase === "off" ? "idle" : phase === "transcribing" ? "thinking" : phase;
+  const label = error && phase === "off" ? "Something went wrong" : approval && (phase === "off" || phase === "listening") ? "Waiting for your OK · say yes or no" : HINT[phase];
 
   return (
     <div className="relative flex min-h-dvh flex-1 flex-col overflow-hidden">
@@ -312,6 +369,21 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
           {reply && <p className="text-lg leading-relaxed text-text md:text-2xl md:leading-relaxed">{reply}</p>}
           {activity && !reply && <p className="text-sm text-muted">{activity}</p>}
         </div>
+
+        {approval && (
+          <div role="dialog" aria-label="Confirm action" className="w-full max-w-md rounded-2xl border border-warn/40 bg-surface px-5 py-4 text-center">
+            <p className="mb-1 text-[11px] uppercase tracking-widest text-warn">Needs your OK</p>
+            <p className="text-sm leading-relaxed">{approval.description}</p>
+            <div className="mt-3 flex justify-center gap-2">
+              <button type="button" onClick={() => void decideApproval("approve", phase !== "off")} className="rounded-full bg-accent px-5 py-1.5 text-sm font-medium text-white">
+                Approve
+              </button>
+              <button type="button" onClick={() => void decideApproval("reject", phase !== "off")} className="rounded-full border border-border px-5 py-1.5 text-sm text-muted hover:text-text">
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         {error && (
           <p role="alert" className="max-w-md rounded-lg border border-accent/40 bg-accent-soft px-4 py-2 text-center text-sm">

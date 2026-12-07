@@ -4,6 +4,8 @@ export type ChatEvent =
   | { type: "conversation"; id: string }
   | { type: "text"; delta: string }
   | { type: "tool"; name: string; status: "ran" | "failed" | "refused"; description?: string }
+  /** A write action is waiting for the owner. Approve or reject via /api/approvals/:id. */
+  | { type: "approval"; id: string; tool: string; description: string }
   | { type: "error"; message: string }
   | { type: "done" };
 

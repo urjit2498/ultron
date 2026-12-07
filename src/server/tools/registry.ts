@@ -30,6 +30,13 @@ export type Tool<Args = unknown> = {
   /** Describes exactly what will happen, built from validated args (never from model prose). */
   describe(args: Args): string;
   run(args: Args, context: ToolContext): Promise<unknown>;
+  /**
+   * For write tools: checks done before asking the owner (e.g. look up the event title, detect a
+   * clash). Can refine the confirmation text, add a warning, or stop with an error result.
+   */
+  preflight?(args: Args, context: ToolContext): Promise<{ description?: string; warning?: string } | { error: string; hint?: string }>;
+  /** Owner-facing sentence after an approved run (e.g. "Lunch is on your calendar for Friday at 1 pm"). */
+  confirm?(result: unknown, args: Args): string;
 };
 
 export type ToolDecision =
@@ -44,6 +51,10 @@ export class ToolRegistry {
     if (this.tools.has(tool.name)) throw new Error(`Tool "${tool.name}" is already registered`);
     this.tools.set(tool.name, tool as Tool);
     return this;
+  }
+
+  get(name: string): Tool | undefined {
+    return this.tools.get(name);
   }
 
   /** Tool definitions offered to the model, limited to a maximum risk level. */

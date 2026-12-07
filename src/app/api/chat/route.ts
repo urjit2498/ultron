@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { z } from "zod";
 import { writeAudit } from "@/server/audit/log";
+import { getApprovalService } from "@/server/approvals";
 import { getOwner } from "@/server/auth/auth";
 import { ConversationNotFoundError, runChatTurn, type ChatEvent } from "@/server/brain/chat";
 import { dbConversationStore } from "@/server/brain/store";
@@ -49,6 +50,7 @@ export async function POST(request: Request) {
       store: dbConversationStore,
       audit: writeAudit,
       memory,
+      approvals: getApprovalService(),
       // Suggest memories after the response is sent, so it never slows the reply.
       onTurnComplete: (done) =>
         after(() => memory.suggestFrom(done).catch((e: unknown) => console.error("memory suggestion failed", e instanceof Error ? e.message : e))),

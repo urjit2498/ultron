@@ -9,7 +9,9 @@ Milestone 1 (Foundation) is the current code. See [ROADMAP.md](ROADMAP.md) for w
 - A Google Cloud project with:
   - an OAuth 2.0 client (type "Web application") with redirect URIs `http://localhost:3000/api/auth/callback/google` and `https://<your-domain>/api/auth/callback/google`
   - a Gemini API key from Google AI Studio
-- Later: an ElevenLabs account (M2), Calendar API (M4), YouTube Data API (M5)
+- An ElevenLabs account (M2)
+- Calendar (M4): enable **Google Calendar API**; add the scopes `.../auth/calendar.readonly` and `.../auth/calendar.events` to the OAuth consent screen; add the redirect URI `http://localhost:3000/api/connect/google/callback` (and the same path on the production domain); publish the consent screen to **In production** (Testing-mode refresh tokens expire after 7 days)
+- Later: YouTube Data API (M5)
 
 ## First run
 

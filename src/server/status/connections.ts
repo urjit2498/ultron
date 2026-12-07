@@ -23,6 +23,7 @@ export async function getConnectionStatuses(env: Record<string, string | undefin
 
   let dbOk = false;
   let connected: string[] = [];
+  let revoked: string[] = [];
   if (!present(env.DATABASE_URL)) {
     statuses.push({ id: "database", name: "Database", state: "not-configured", detail: "DATABASE_URL is not set" });
   } else {
@@ -31,6 +32,7 @@ export async function getConnectionStatuses(env: Record<string, string | undefin
       dbOk = true;
       const rows = await getDb().select({ provider: connections.provider, status: connections.status }).from(connections);
       connected = rows.filter((r) => r.status === "connected").map((r) => r.provider);
+      revoked = rows.filter((r) => r.status !== "connected").map((r) => r.provider);
       statuses.push({ id: "database", name: "Database", state: "working", detail: "Neon Postgres reachable" });
     } catch {
       statuses.push({ id: "database", name: "Database", state: "error", detail: "Could not reach the database or the schema is not migrated" });
@@ -52,8 +54,10 @@ export async function getConnectionStatuses(env: Record<string, string | undefin
 
   statuses.push(
     connected.includes("google_calendar")
-      ? { id: "google_calendar", name: "Google Calendar", state: "working", detail: "Connected" }
-      : { id: "google_calendar", name: "Google Calendar", state: "not-connected", detail: dbOk ? "Connecting arrives in M4" : "Unknown while the database is unavailable" },
+      ? { id: "google_calendar", name: "Google Calendar", state: "working", detail: "Connected · manage it on Meetings" }
+      : revoked.includes("google_calendar")
+        ? { id: "google_calendar", name: "Google Calendar", state: "error", detail: "Access expired or revoked · reconnect on Meetings" }
+        : { id: "google_calendar", name: "Google Calendar", state: "not-connected", detail: dbOk ? "Connect it on Meetings" : "Unknown while the database is unavailable" },
   );
 
   statuses.push(

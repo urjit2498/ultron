@@ -281,3 +281,50 @@ describe("deadlines", () => {
     expect(Date.now() - started).toBeLessThan(6000);
   }, 8000);
 });
+
+describe("write tools with approvals", () => {
+  const writeTool = (run = vi.fn()) => ({
+    name: "calendar_create_event",
+    description: "creates",
+    risk: "write" as const,
+    parameters: { type: "object" as const, properties: {} },
+    schema: z.object({ title: z.string() }),
+    describe: ({ title }: { title: string }) => `Add "${title}"`,
+    run,
+  });
+
+  it("are offered, but create an approval instead of running", async () => {
+    const run = vi.fn();
+    const request = vi.fn(async () => ({ id: "ap1" }) as never);
+    const { deps, provider } = setup(
+      [[{ type: "tool-call", call: { id: "c1", name: "calendar_create_event", args: { title: "Lunch" } } }], [{ type: "text", delta: "Shall I add Lunch?" }]],
+      new ToolRegistry().register(writeTool(run)),
+    );
+    deps.approvals = { request };
+    const events = await collect(runChatTurn(deps, { message: "add lunch" }));
+    expect(provider.requests[0]?.tools?.map((t) => t.name)).toContain("calendar_create_event");
+    expect(run).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledWith({ tool: "calendar_create_event", args: { title: "Lunch" }, description: 'Add "Lunch"', conversationId: "conv-1" });
+    expect(events).toContainEqual({ type: "approval", id: "ap1", tool: "calendar_create_event", description: 'Add "Lunch"' });
+    expect(provider.requests[1]?.messages.find((m) => m.role === "tool")).toMatchObject({ result: { status: "awaiting_owner_approval" } });
+  });
+
+  it("are not offered without an approval flow", async () => {
+    const { deps, provider } = setup([[{ type: "text", delta: "ok" }]], new ToolRegistry().register(writeTool()));
+    await collect(runChatTurn(deps, { message: "hi" }));
+    expect(provider.requests[0]?.tools).toEqual([]);
+  });
+
+  it("stop with the preflight error instead of asking", async () => {
+    const request = vi.fn();
+    const tool = { ...writeTool(), preflight: async () => ({ error: "calendar_write_permission_needed", hint: "Allow changes" }) };
+    const { deps } = setup(
+      [[{ type: "tool-call", call: { id: "c1", name: "calendar_create_event", args: { title: "Lunch" } } }], [{ type: "text", delta: "I need permission." }]],
+      new ToolRegistry().register(tool),
+    );
+    deps.approvals = { request };
+    const events = await collect(runChatTurn(deps, { message: "add lunch" }));
+    expect(request).not.toHaveBeenCalled();
+    expect(events).toContainEqual({ type: "tool", name: "calendar_create_event", status: "refused", description: 'Add "Lunch"' });
+  });
+});

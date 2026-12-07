@@ -161,6 +161,12 @@ Each tool declares a name, description, input schema, handler and **risk level**
 - A pending approval expires; nothing runs without an explicit yes.
 - Every tool call, approval, rejection and result is written to the audit log.
 
+### 3.7a Approvals (built in M4)
+
+- A `write` tool call never runs inside the model's turn. The brain runs the tool's `preflight` (look up names, detect clashes, check scopes), then stores an `approvals` row with the **validated** arguments and a description built from them, and emits an `approval` event. The model is told it has not happened.
+- The owner approves or rejects with the card, or says yes or no (`parseDecision`: English, Hindi, Hinglish; at most six words). `POST /api/approvals/:id` claims the row atomically (`pending → approved`), re-validates the stored arguments, runs them once, and returns the tool's `confirm` sentence, which ULTRON speaks. Approvals expire after 10 minutes. Every step is audited.
+- `sensitive` tools still never run (no flow for them yet).
+
 ### 3.8 Integrations
 
 - **Google Calendar** (M4) — OAuth with minimal scopes; read first, then write behind confirmation.

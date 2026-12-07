@@ -189,6 +189,10 @@ Requested from the owner's reference video and approved on 2026-12-07. **Planned
 
 ## M4 — Calendar and Today
 
+**Status: built** on `claude/m4-calendar`. Unit-tested end to end with fakes, and the unconnected path was tested live. A live Google connection still needs `http://localhost:3000/api/connect/google/callback` added to the OAuth client.
+
+Built: incremental Google OAuth separate from sign-in (`calendar.readonly` first, `calendar.events` only after "Allow changes"), with a CSRF state cookie and tokens encrypted with `TOKEN_ENCRYPTION_KEY`; refresh that handles revocation (an `invalid_grant` marks the connection, and the app shows Reconnect); the calendar's own time zone (Asia/Kolkata fallback) via pure, tested time helpers; tools `calendar_list_events`, `calendar_find_free_time` (read), and `calendar_create_event`, `calendar_move_event` (write, with preflight clash and permission checks); the first approval flow (an `approvals` table, an approval card on Home, spoken yes/no in English, Hindi and Hinglish, single-use, 10-minute expiry, exactly the stored arguments run); a Meetings screen (connect, reconnect, allow changes, disconnect, the next 7 days); and a Today strip on Home. Invite text is passed to the model as untrusted data.
+
 **Goal:** ULTRON knows the owner's schedule and can manage it with approval.
 
 **Files and modules:** `src/server/integrations/google-calendar/`, calendar tools, `src/server/jobs/`, Today page, OAuth token storage.
