@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      # No secrets are available here: the build must not need them.
+      - run: npm run build
+      - name: Client bundle contains no server secret names
+        run: |
+          if grep -rlE "GOOGLE_GENERATIVE_AI_API_KEY|GOOGLE_CLIENT_SECRET|AUTH_SECRET|DATABASE_URL|ELEVENLABS_API_KEY|TOKEN_ENCRYPTION_KEY|YOUTUBE_API_KEY" .next/static; then
+            echo "Server secret names found in the client bundle"; exit 1
+          fi
+      - name: Migrations match the schema
+        run: |
+          npx drizzle-kit generate --name ci-check
+          if [ -n "$(git status --porcelain drizzle)" ]; then
+            echo "Schema changed without a migration. Run npm run db:generate and commit the result."; git status --porcelain drizzle; exit 1
+          fi

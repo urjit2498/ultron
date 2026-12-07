@@ -1,0 +1,23 @@
+import "server-only";
+import { GoogleGenAI } from "@google/genai";
+import { getEnv } from "@/server/config/env";
+import { createGeminiProvider } from "./gemini/adapter";
+import type { ModelProvider } from "./types";
+
+let provider: ModelProvider | undefined;
+
+/** The active provider, chosen by ULTRON_MODEL_PROVIDER. Add adapters here; nothing else changes. */
+export function getModelProvider(): ModelProvider {
+  if (provider) return provider;
+  const env = getEnv();
+  switch (env.ULTRON_MODEL_PROVIDER) {
+    case "gemini":
+      provider = createGeminiProvider(new GoogleGenAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY }).models, {
+        chatModel: env.ULTRON_CHAT_MODEL,
+        embeddingModel: env.ULTRON_EMBEDDING_MODEL,
+      });
+      return provider;
+  }
+}
+
+export type * from "./types";

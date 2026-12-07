@@ -1,0 +1,66 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import { getDb } from "@/server/db/client";
+import { connections } from "@/server/db/schema";
+
+export type ConnectionState = "working" | "configured" | "not-configured" | "not-connected" | "error";
+
+export type ConnectionStatus = {
+  id: string;
+  name: string;
+  state: ConnectionState;
+  detail: string;
+};
+
+const present = (v: string | undefined) => typeof v === "string" && v.trim() !== "";
+
+/**
+ * Real status only. "configured" means the key is set but has not been exercised;
+ * "working" means a live check succeeded just now.
+ */
+export async function getConnectionStatuses(env: Record<string, string | undefined> = process.env): Promise<ConnectionStatus[]> {
+  const statuses: ConnectionStatus[] = [];
+
+  let dbOk = false;
+  let connected: string[] = [];
+  if (!present(env.DATABASE_URL)) {
+    statuses.push({ id: "database", name: "Database", state: "not-configured", detail: "DATABASE_URL is not set" });
+  } else {
+    try {
+      await getDb().execute(sql`select 1`);
+      dbOk = true;
+      const rows = await getDb().select({ provider: connections.provider, status: connections.status }).from(connections);
+      connected = rows.filter((r) => r.status === "connected").map((r) => r.provider);
+      statuses.push({ id: "database", name: "Database", state: "working", detail: "Neon Postgres reachable" });
+    } catch {
+      statuses.push({ id: "database", name: "Database", state: "error", detail: "Could not reach the database or the schema is not migrated" });
+    }
+  }
+
+  const model = env.ULTRON_CHAT_MODEL;
+  statuses.push(
+    present(env.GOOGLE_GENERATIVE_AI_API_KEY) && present(model)
+      ? { id: "gemini", name: "Gemini", state: "configured", detail: `Key set · chat model ${model}` }
+      : { id: "gemini", name: "Gemini", state: "not-configured", detail: "GOOGLE_GENERATIVE_AI_API_KEY or ULTRON_CHAT_MODEL is not set" },
+  );
+
+  statuses.push(
+    present(env.ELEVENLABS_API_KEY) && present(env.ELEVENLABS_VOICE_ID)
+      ? { id: "elevenlabs", name: "ElevenLabs voice", state: "configured", detail: "Key set · voice arrives in M2" }
+      : { id: "elevenlabs", name: "ElevenLabs voice", state: "not-configured", detail: "Voice arrives in M2" },
+  );
+
+  statuses.push(
+    connected.includes("google_calendar")
+      ? { id: "google_calendar", name: "Google Calendar", state: "working", detail: "Connected" }
+      : { id: "google_calendar", name: "Google Calendar", state: "not-connected", detail: dbOk ? "Connecting arrives in M4" : "Unknown while the database is unavailable" },
+  );
+
+  statuses.push(
+    present(env.YOUTUBE_API_KEY)
+      ? { id: "youtube", name: "YouTube", state: "configured", detail: "Key set · YouTube tools arrive in M5" }
+      : { id: "youtube", name: "YouTube", state: "not-configured", detail: "YouTube tools arrive in M5" },
+  );
+
+  return statuses;
+}
