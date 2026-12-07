@@ -38,7 +38,7 @@ export default async function CallsPage() {
                     {when.format(s.startedAt)} · {duration(s)}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] text-accent">
+                <span className="shrink-0 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] text-accent-bright">
                   {s.voiceTurns} spoken {s.voiceTurns === 1 ? "turn" : "turns"}
                 </span>
               </Link>

@@ -1,8 +1,8 @@
 import { after } from "next/server";
 import { z } from "zod";
+import { guard } from "@/server/http/guard";
 import { writeAudit } from "@/server/audit/log";
 import { getApprovalService } from "@/server/approvals";
-import { getOwner } from "@/server/auth/auth";
 import { ConversationNotFoundError, runChatTurn, type ChatEvent } from "@/server/brain/chat";
 import { dbConversationStore } from "@/server/brain/store";
 import { EnvError, getEnv } from "@/server/config/env";
@@ -28,7 +28,8 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  if (!(await getOwner())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const denied = await guard(request, "chat");
+  if (denied) return denied;
 
   try {
     getEnv();

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getOwner } from "@/server/auth/auth";
+import { guard } from "@/server/http/guard";
 import { getMemoryService, MEMORY_CATEGORIES } from "@/server/memory";
 import { getModelProvider } from "@/server/providers";
 
@@ -22,7 +22,8 @@ async function idFrom(params: Params["params"]) {
 }
 
 export async function PATCH(request: Request, { params }: Params) {
-  if (!(await getOwner())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const denied = await guard(request, "memory");
+  if (denied) return denied;
   const id = await idFrom(params);
   const body = patchBody.safeParse(await request.json().catch(() => null));
   if (!id || !body.success) return Response.json({ error: "Invalid request" }, { status: 400 });
@@ -34,8 +35,9 @@ export async function PATCH(request: Request, { params }: Params) {
   return memory ? Response.json({ memory }) : Response.json({ error: "Not found" }, { status: 404 });
 }
 
-export async function DELETE(_request: Request, { params }: Params) {
-  if (!(await getOwner())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+export async function DELETE(request: Request, { params }: Params) {
+  const denied = await guard(request, "memory");
+  if (denied) return denied;
   const id = await idFrom(params);
   if (!id) return Response.json({ error: "Invalid request" }, { status: 400 });
   const removed = await getMemoryService(getModelProvider()).forget(id);

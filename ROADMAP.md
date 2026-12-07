@@ -243,6 +243,20 @@ Built: video summaries by having Gemini watch the public YouTube URL directly (n
 
 ## M6 — Production hardening
 
+**Status: built** on `claude/m6-hardening` (everything that doesn't need a deployment).
+
+Built:
+- **Route guard:** owner check, same-origin check on writes, and per-route rate limits on every API route. A test fails CI if a new route skips it.
+- **Daily spend caps:** for Gemini requests, spoken characters and transcriptions, configurable, with usage bars in Settings.
+- **Errors and logs:** error screens; an `onRequestError` monitoring hook that writes redacted JSON logs, with keys, tokens and connection strings stripped.
+- **Security headers:** a strict CSP, HSTS in production, and a fixed Permissions-Policy. Before this, it blocked geolocation entirely.
+- **Open redirect fixed:** the Calendar connect route accepted `?return=//evil`; it no longer does.
+- **Offline shell:** a service worker that caches only the public offline page and icons.
+- **Accessibility:** a skip link and a `main` landmark; red text now uses `#ff6274`, because `#e5243b` fails WCAG AA on black.
+- **Tests and budgets:** Playwright journeys with mocked APIs on desktop and phone, axe checks on every screen, and a JS performance budget in CI.
+
+Still needs a deployment: backups and a restore drill on Neon, an error-tracking destination for the logs, and Lighthouse on the live URL.
+
 **Goal:** reliable, observable, secure daily use.
 
 **Scope**

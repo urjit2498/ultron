@@ -2,6 +2,7 @@ import "server-only";
 import { GoogleGenAI } from "@google/genai";
 import { getEnv } from "@/server/config/env";
 import { EMBEDDING_DIMENSIONS } from "@/server/db/schema";
+import { getSpendGuard, meteredProvider } from "@/server/usage";
 import { createGeminiProvider } from "./gemini/adapter";
 import type { ModelProvider } from "./types";
 
@@ -13,11 +14,15 @@ export function getModelProvider(): ModelProvider {
   const env = getEnv();
   switch (env.ULTRON_MODEL_PROVIDER) {
     case "gemini":
-      provider = createGeminiProvider(new GoogleGenAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY }).models, {
-        chatModel: env.ULTRON_CHAT_MODEL,
-        embeddingModel: env.ULTRON_EMBEDDING_MODEL,
-        embeddingDimensions: EMBEDDING_DIMENSIONS,
-      });
+      // Every model call is counted against the daily spend cap first.
+      provider = meteredProvider(
+        createGeminiProvider(new GoogleGenAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY }).models, {
+          chatModel: env.ULTRON_CHAT_MODEL,
+          embeddingModel: env.ULTRON_EMBEDDING_MODEL,
+          embeddingDimensions: EMBEDDING_DIMENSIONS,
+        }),
+        getSpendGuard(),
+      );
       return provider;
   }
 }

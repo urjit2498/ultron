@@ -243,7 +243,7 @@ export function MemoryManager({ initialPending, initialActive, initialProfile }:
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                       <p className="text-sm">
-                        {m.pinned && <span className="mr-2 text-[10px] uppercase tracking-widest text-accent">Pinned</span>}
+                        {m.pinned && <span className="mr-2 text-[10px] uppercase tracking-widest text-accent-bright">Pinned</span>}
                         {m.content}
                       </p>
                       <p className="text-xs text-muted">
@@ -264,7 +264,7 @@ export function MemoryManager({ initialPending, initialActive, initialProfile }:
                       >
                         Edit
                       </button>
-                      <button type="button" onClick={() => void remove(m)} className="rounded-full px-2 py-1 text-muted hover:text-accent">
+                      <button type="button" onClick={() => void remove(m)} className="rounded-full px-2 py-1 text-muted hover:text-accent-bright">
                         Delete
                       </button>
                     </div>

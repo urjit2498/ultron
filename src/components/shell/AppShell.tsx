@@ -31,14 +31,16 @@ export function AppShell({ children }: { children: ReactNode }) {
                 active ? "bg-accent-soft text-text" : "text-muted hover:bg-surface-2 hover:text-text"
               }`}
             >
-              <span className={active ? "text-accent" : ""}>{item.icon}</span>
+              <span className={active ? "text-accent-bright" : ""}>{item.icon}</span>
               {item.label}
             </Link>
           );
         })}
       </nav>
 
-      <main className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">{children}</main>
+      <main id="main" className="flex min-w-0 flex-1 flex-col pb-20 md:pb-0">
+        {children}
+      </main>
 
       <nav
         aria-label="Primary"
@@ -51,7 +53,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`flex flex-col items-center gap-1 py-2.5 text-[10px] ${active ? "text-accent" : "text-muted"}`}
+              className={`flex flex-col items-center gap-1 py-2.5 text-[10px] ${active ? "text-accent-bright" : "text-muted"}`}
             >
               {item.icon}
               {item.label}

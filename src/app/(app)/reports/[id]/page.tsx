@@ -42,7 +42,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
             </a>
           )}
           <form action={remove}>
-            <button type="submit" className="rounded-full px-4 py-2 text-sm text-muted hover:text-accent">
+            <button type="submit" className="rounded-full px-4 py-2 text-sm text-muted hover:text-accent-bright">
               Delete
             </button>
           </form>

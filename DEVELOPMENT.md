@@ -51,6 +51,7 @@ The server validates the environment when it starts (`src/instrumentation.ts` �
 | `GOOGLE_MAPS_API_KEY` | Optional. Traffic-aware routes and place search (Places API (New), Routes API, Geocoding API). Without it: OpenStreetMap | Assistant mode |
 | `TOKEN_ENCRYPTION_KEY` | OAuth tokens at rest (32 bytes, base64) | M4 |
 | `YOUTUBE_API_KEY` | YouTube Data API v3 (search, video details) | M5 |
+| `ULTRON_DAILY_GEMINI_REQUESTS`, `ULTRON_DAILY_TTS_CHARACTERS`, `ULTRON_DAILY_STT_REQUESTS` | Optional daily spend caps (defaults 600 / 40,000 / 400) | M6 |
 | `CRON_SECRET` | Authenticates Vercel Cron calls to `/api/jobs/*` | M5 |
 
 All of these are server-only. Never prefix them with `NEXT_PUBLIC_`. On Vercel, set them in Project → Settings → Environment Variables.
@@ -65,6 +66,8 @@ All of these are server-only. Never prefix them with `NEXT_PUBLIC_`. On Vercel, 
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | Vitest unit and integration tests |
 | `npm run db:generate` | Create a migration after changing `src/server/db/schema.ts` |
+| `npm run test:e2e` | Playwright journeys and accessibility checks (desktop and phone) against a production build with mocked APIs. Run `npm run build` first. `PLAYWRIGHT_CHROMIUM_PATH` reuses an installed Chromium |
+| `npm run check:bundle` | Performance budget: gzipped client JS (run after a build) |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL` (over Neon's HTTP driver; reads `.env.local`) |
 
 CI (`.github/workflows/ci.yml`) runs lint, typecheck, tests and a secret-free build; fails if secret variable names appear in the client bundle; and fails if the schema changed without a migration.
@@ -115,6 +118,7 @@ Development:
 | `eslint`, `eslint-config-next` | Linting, including the client/server import rule. |
 | `drizzle-kit` | Generates and applies migrations. |
 | `vitest`, `jsdom`, `@testing-library/react` | Unit/integration tests and component tests for the orb. |
+| `@playwright/test`, `@axe-core/playwright` | End-to-end journeys in a real browser and automated WCAG checks (M6). |
 | `@types/node`, `@types/react`, `@types/react-dom` | Type definitions. |
 
 No other dependencies. Icons are inline SVG; fonts come from `next/font` (Geist). M2 voice adds none: ElevenLabs is called over plain `fetch` from `src/server/voice/elevenlabs.ts`, and the browser uses the built-in MediaRecorder and Web Audio APIs.

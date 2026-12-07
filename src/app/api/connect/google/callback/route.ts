@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { getOwner } from "@/server/auth/auth";
+import { safeReturnPath } from "@/server/http/guard";
 import { saveConnection, type GoogleService } from "@/server/integrations/google/connection";
 import { CALLBACK_PATH, exchangeCode } from "@/server/integrations/google/oauth";
 
@@ -25,6 +26,7 @@ export async function GET(request: Request) {
     pending = null;
   }
   if (!pending || url.searchParams.get("state") !== pending.nonce) return back(request, "/settings", "invalid_state");
+  pending.returnTo = safeReturnPath(pending.returnTo, "/meetings");
   if (url.searchParams.get("error")) return back(request, pending.returnTo, "denied");
 
   const code = url.searchParams.get("code");

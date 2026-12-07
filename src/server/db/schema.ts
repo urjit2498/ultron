@@ -1,4 +1,4 @@
-import { bigint, boolean, index, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid, vector } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, vector } from "drizzle-orm/pg-core";
 
 export const messageRole = pgEnum("message_role", ["user", "assistant"]);
 export const inputMode = pgEnum("input_mode", ["text", "voice"]);
@@ -144,4 +144,15 @@ export const savedVideos = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("saved_videos_collection_video_idx").on(t.collection, t.videoId)],
+);
+
+/** Daily usage counters for the spend guard, keyed by the owner's local date. */
+export const usageDaily = pgTable(
+  "usage_daily",
+  {
+    day: text("day").notNull(),
+    metric: text("metric").notNull(),
+    amount: bigint("amount", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.metric] })],
 );

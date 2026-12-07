@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { writeAuditSafely } from "@/server/audit/log";
+import { rateLimited } from "@/server/http/guard";
 import { getModelProvider } from "@/server/providers";
 import { getBriefingService } from "@/server/reports";
 import type { BriefingKind } from "@/server/reports/briefing";
@@ -24,6 +25,8 @@ function authorized(request: Request): boolean {
  * write tools, so nothing outside ULTRON changes without the owner.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ job: string }> }) {
+  const limited = rateLimited("jobs");
+  if (limited) return limited;
   if (!authorized(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
   const kind = JOBS[(await params).job];
   if (!kind) return Response.json({ error: "Unknown job" }, { status: 404 });

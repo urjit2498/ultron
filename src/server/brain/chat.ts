@@ -125,9 +125,16 @@ export async function* runChatTurn(deps: BrainDeps, input: ChatTurnInput): Async
     if (reply) await store.appendMessage(conversationId, "assistant", reply, inputMode);
     await audit({ actor: "assistant", action: "chat.turn", outcome: "failure", summary: errorSummary(error) });
     const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+    const capped = error instanceof Error && error.name === "SpendLimitError";
     yield {
       type: "error",
-      message: input.signal?.aborted ? "Stopped." : timedOut ? "The model is slow to respond right now. Try again." : "ULTRON couldn't reach the model. Try again.",
+      message: input.signal?.aborted
+        ? "Stopped."
+        : capped
+          ? error.message
+          : timedOut
+            ? "The model is slow to respond right now. Try again."
+            : "ULTRON couldn't reach the model. Try again.",
     };
     return;
   }
