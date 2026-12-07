@@ -64,8 +64,8 @@ describe("get_current_datetime", () => {
   });
 
   it("returns UTC by default and local time for a valid zone", async () => {
-    expect(await tool.run({})).toMatchObject({ iso: "2026-12-07T08:00:00.000Z", timeZone: "UTC" });
-    const local = (await tool.run({ timeZone: "Asia/Kolkata" })) as { local: string };
+    expect(await tool.run({}, {})).toMatchObject({ iso: "2026-12-07T08:00:00.000Z", timeZone: "UTC" });
+    const local = (await tool.run({ timeZone: "Asia/Kolkata" }, {})) as { local: string };
     expect(local.local).toContain("13:30");
   });
 

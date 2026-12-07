@@ -84,3 +84,29 @@ describe("createGeminiProvider", () => {
     await expect(createGeminiProvider(fakeModels(), { chatModel: "m" }).embed(["a"])).rejects.toThrow(/ULTRON_EMBEDDING_MODEL/);
   });
 });
+
+describe("Gemini grounded search", () => {
+  it("returns the answer with web sources", async () => {
+    const models = fakeModels({
+      generateContent: vi.fn(async () =>
+        ({
+          candidates: [
+            {
+              content: { role: "model", parts: [{ text: "It's sunny in Ahmedabad." }] },
+              groundingMetadata: { groundingChunks: [{ web: { uri: "https://weather.test/a", title: "Weather" } }, { retrievedContext: {} }] },
+            },
+          ],
+        }) as unknown as GenerateContentResponse,
+      ),
+    });
+    const result = await createGeminiProvider(models, { chatModel: "m" }).search!("weather in Ahmedabad");
+    expect(result).toEqual({ answer: "It's sunny in Ahmedabad.", sources: [{ title: "Weather", url: "https://weather.test/a" }] });
+    const request = vi.mocked(models.generateContent).mock.calls[0]?.[0] as GenerateContentParameters;
+    expect(request.config?.tools).toEqual([{ googleSearch: {} }]);
+  });
+
+  it("explains that search needs a paid plan when the quota is zero", async () => {
+    const models = fakeModels({ generateContent: vi.fn(async () => Promise.reject(Object.assign(new Error("quota"), { status: 429 }))) });
+    expect(await createGeminiProvider(models, { chatModel: "m" }).search!("x")).toMatchObject({ error: "search_unavailable" });
+  });
+});

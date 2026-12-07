@@ -1,6 +1,6 @@
 # ULTRON Roadmap
 
-> **Status:** M1 built (PR #1). M2 Voice built on `claude/m2-voice`, stacked on M1. M3–M6 and the planned additions (profile, skills, Telegram) are not started. Each milestone begins only after the owner approves it.
+> **Status:** M1 (PR #1) and M2 Voice (PR #2) merged. Assistant mode built. M3–M6 and the planned additions (profile, skills, Telegram) are not started. Each milestone begins only after the owner approves it.
 
 Milestones are ordered so that every one ships something usable and builds on the previous one. Module paths refer to the layout in [ARCHITECTURE.md](ARCHITECTURE.md#3-modules).
 
@@ -81,6 +81,18 @@ Next.js, React, TypeScript, Tailwind CSS; Google Gen AI SDK; Auth.js; Neon serve
 - Denying the mic leaves text chat fully working.
 - No ElevenLabs key reaches the browser (CI scans the client bundle).
 - The orb visibly tracks the mic level while listening and the voice amplitude while speaking, and stays still with reduced motion.
+
+---
+
+## Assistant mode (between M2 and M3)
+
+**Status: built** on `claude/assistant-mode`.
+
+- Voice-first Home: full-screen orb, live caption of what you said and ULTRON's answer (fades after a few seconds), transcript in a History drawer, keyboard as a fallback.
+- Hands-free sessions with silence detection (~1 s), automatic re-listening, barge-in, a 20 s idle timeout, and echo cancellation.
+- Cleaner speech-to-text: no audio-event tags, bracketed labels stripped, "ULTRON" mishearings normalised, language auto-detected.
+- Tools: `get_current_location`, `get_travel_info` (Google Maps when `GOOGLE_MAPS_API_KEY` is set, OpenStreetMap otherwise) and `web_search` (Gemini Google Search grounding; needs a billed Gemini project).
+- An assistant-style system prompt: uses tools instead of refusing, gives short spoken answers, and says what would enable a missing capability.
 
 ---
 

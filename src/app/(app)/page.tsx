@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChatPanel, type ChatMessageView } from "@/components/chat/ChatPanel";
+import { AssistantView, type TranscriptEntry } from "@/components/assistant/AssistantView";
 import { loadConversation } from "@/server/brain/store";
 import { getVoice } from "@/server/voice";
 
@@ -7,11 +7,15 @@ export const metadata = { title: "ULTRON" };
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
   const requested = z.uuid().safeParse((await searchParams).c);
-  let conversation: { id: string; messages: ChatMessageView[] } | null = null;
+  let conversation: { id: string; transcript: TranscriptEntry[] } | null = null;
   let loadError = false;
   try {
-    const loaded = await loadConversation(requested.success ? requested.data : undefined);
-    conversation = loaded && { id: loaded.id, messages: loaded.messages.map(({ id, role, content, inputMode }) => ({ id, role, content, voice: role === "user" && inputMode === "voice" })) };
+    // Home opens fresh unless a specific conversation was asked for (e.g. from Calls).
+    const loaded = requested.success ? await loadConversation(requested.data) : null;
+    conversation = loaded && {
+      id: loaded.id,
+      transcript: loaded.messages.map(({ id, role, content, inputMode }) => ({ id, role, content, voice: role === "user" && inputMode === "voice" })),
+    };
   } catch {
     loadError = true;
   }
@@ -20,22 +24,17 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   try {
     voiceEnabled = !("missing" in getVoice());
   } catch {
-    // Invalid environment: chat reports it on first use.
+    // Invalid environment: the first request reports it.
   }
 
   return (
     <div className="flex min-h-dvh flex-col">
       {loadError && (
         <p role="alert" className="mx-4 mt-4 rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-sm">
-          Couldn&apos;t load your conversations. Check the database in Settings.
+          Couldn&apos;t load that conversation. Check the database in Settings.
         </p>
       )}
-      <ChatPanel
-        key={conversation?.id ?? "new"}
-        initialConversationId={conversation?.id}
-        initialMessages={conversation?.messages}
-        voiceEnabled={voiceEnabled}
-      />
+      <AssistantView key={conversation?.id ?? "new"} initialConversationId={conversation?.id} initialTranscript={conversation?.transcript} voiceEnabled={voiceEnabled} />
     </div>
   );
 }

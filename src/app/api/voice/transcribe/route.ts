@@ -2,6 +2,7 @@ import { writeAudit } from "@/server/audit/log";
 import { getOwner } from "@/server/auth/auth";
 import { getVoice, VoiceProviderError } from "@/server/voice";
 import { checkAudio, voiceErrorMessage } from "@/server/voice/limits";
+import { cleanTranscript } from "@/server/voice/transcript";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -18,7 +19,8 @@ export async function POST(request: Request) {
   if (!check.ok) return Response.json({ error: check.error }, { status: check.status });
 
   try {
-    const { text } = await voice.client.transcribe(audio as Blob, check.filename);
+    const { text: raw } = await voice.client.transcribe(audio as Blob, check.filename);
+    const text = cleanTranscript(raw);
     await writeAudit({ actor: "owner", action: "voice.transcribe", outcome: "success", summary: `${(audio as Blob).size} bytes` });
     return Response.json({ text });
   } catch (error) {

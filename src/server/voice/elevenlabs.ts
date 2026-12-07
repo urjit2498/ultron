@@ -48,6 +48,8 @@ export function createElevenLabsClient(
     async transcribe(audio, filename) {
       const form = new FormData();
       form.append("model_id", sttModel);
+      // No "[notification sound]"-style labels; language is auto-detected (English, Hindi, Hinglish).
+      form.append("tag_audio_events", "false");
       form.append("file", audio, filename);
       const response = await fetchImpl(`${BASE}/v1/speech-to-text`, { method: "POST", headers, body: form });
       if (!response.ok) await fail(response, "Speech-to-text");

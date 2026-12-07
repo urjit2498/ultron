@@ -8,6 +8,12 @@ import type { JsonSchema, ToolDefinition } from "@/server/providers/types";
  */
 export type RiskLevel = "read" | "write" | "sensitive";
 
+/** Per-turn facts a tool may use. Never persisted. */
+export type ToolContext = {
+  /** The owner's device location for this turn, only when they allowed it in the browser. */
+  location?: { latitude: number; longitude: number; accuracyMeters?: number };
+};
+
 const RISK_ORDER: Record<RiskLevel, number> = { read: 0, write: 1, sensitive: 2 };
 
 export type Tool<Args = unknown> = {
@@ -19,7 +25,7 @@ export type Tool<Args = unknown> = {
   schema: z.ZodType<Args>;
   /** Describes exactly what will happen, built from validated args (never from model prose). */
   describe(args: Args): string;
-  run(args: Args): Promise<unknown>;
+  run(args: Args, context: ToolContext): Promise<unknown>;
 };
 
 export type ToolDecision =

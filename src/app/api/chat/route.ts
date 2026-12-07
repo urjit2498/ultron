@@ -14,6 +14,14 @@ const bodySchema = z.object({
   conversationId: z.uuid().optional(),
   message: z.string().trim().min(1).max(8000),
   inputMode: z.enum(["text", "voice"]).optional(),
+  // Shared by the browser for this turn only; never stored.
+  location: z
+    .object({
+      latitude: z.number().min(-90).max(90),
+      longitude: z.number().min(-180).max(180),
+      accuracyMeters: z.number().nonnegative().max(100_000).optional(),
+    })
+    .optional(),
 });
 
 export async function POST(request: Request) {
@@ -29,9 +37,11 @@ export async function POST(request: Request) {
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Invalid request" }, { status: 400 });
 
+  const { location, ...turnInput } = body.data;
+  const provider = getModelProvider();
   const turn = runChatTurn(
-    { provider: getModelProvider(), registry: createToolRegistry(), store: dbConversationStore, audit: writeAudit },
-    { ...body.data, signal: request.signal },
+    { provider, registry: createToolRegistry(provider), store: dbConversationStore, audit: writeAudit },
+    { ...turnInput, context: { location }, signal: request.signal },
   );
 
   // Pull the first event before responding so a missing conversation becomes a 404, not a broken stream.
@@ -44,9 +54,13 @@ export async function POST(request: Request) {
   }
 
   const encoder = new TextEncoder();
+  let open = true;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const send = (event: ChatEvent) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      // The client may disconnect mid-turn; after that, writes are dropped instead of throwing.
+      const send = (event: ChatEvent) => {
+        if (open) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      };
       try {
         if (!first.done) send(first.value);
         for await (const event of turn) send(event);
@@ -54,10 +68,12 @@ export async function POST(request: Request) {
         console.error("chat stream failed", error instanceof Error ? error.message : error);
         send({ type: "error", message: "Something went wrong." });
       } finally {
-        controller.close();
+        if (open) controller.close();
+        open = false;
       }
     },
     async cancel() {
+      open = false;
       await turn.return(undefined);
     },
   });
