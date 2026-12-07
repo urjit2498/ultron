@@ -129,7 +129,16 @@ mic ──MediaRecorder──▶ POST /api/voice/transcribe ──▶ ElevenLabs
 - **`web_search`** (read) asks the model provider for a grounded answer (`ModelProvider.search`). For Gemini that's Google Search grounding, run as a separate request so built-in tools never mix with function calling. It needs a billed (paid-tier) Gemini API project; on the free tier it returns a clear "not enabled" result, which ULTRON relays.
 - **Stall guard.** Each model call in a turn is abandoned after 60 s of no completion, so a hung upstream can't freeze the assistant.
 
-### 3.6 Memory
+### 3.6 Memory (built in M3)
+
+- **Storage.** `memories` (content, category, status `active|pending|rejected`, source `explicit|inferred|manual`, `pinned`, `embedding vector(768)`, HNSW cosine index). The profile lives in `settings` under `profile`.
+- **Embeddings** go through `ModelProvider.embed(texts, purpose)`, which maps to Gemini `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY` at 768 dimensions. The width is fixed per database (`EMBEDDING_DIMENSIONS`).
+- **Each turn.** `contextFor(message)` gives the profile, pinned memories, and the closest active memories (cosine distance < 0.55, at most 8) within a budget. They're labelled as facts, not instructions, and capped at 5 s.
+- **Saving.** An explicit "remember…" calls the `remember` tool (risk `internal`: changes only ULTRON's own data, runs automatically, audited) and is active at once. Near-duplicates (distance < 0.1) are not stored twice.
+- **Suggestions.** After a successful turn, `after()` asks the model for at most three candidates as structured JSON. They're stored as `pending` and skipped if already known, waiting or rejected. Pending memories are never put in a prompt.
+- **Owner control.** The Memory screen lists, searches by meaning, edits (re-embedding), pins and deletes (a real `DELETE`), and approves or rejects suggestions. Every change is audited.
+
+### 3.6-old Memory (original design)
 
 - Stored in Postgres; each memory has text, a category, an embedding (`pgvector`), a source, a status and timestamps.
 - Categories: `preference`, `fact`, `project`, `instruction`, `work`, `task`, `conversation`.

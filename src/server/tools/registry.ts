@@ -3,18 +3,22 @@ import type { JsonSchema, ToolDefinition } from "@/server/providers/types";
 
 /**
  * read      — runs automatically.
+ * internal  — changes only ULTRON's own data (e.g. saving a memory the owner asked for); runs
+ *             automatically, is always audited, and is reversible from the app.
  * write     — runs only after the owner approves the exact action.
  * sensitive — always needs approval; tools marked `blocked` never run in v1.
  */
-export type RiskLevel = "read" | "write" | "sensitive";
+export type RiskLevel = "read" | "internal" | "write" | "sensitive";
 
 /** Per-turn facts a tool may use. Never persisted. */
 export type ToolContext = {
   /** The owner's device location for this turn, only when they allowed it in the browser. */
   location?: { latitude: number; longitude: number; accuracyMeters?: number };
+  /** The conversation this turn belongs to (set by the brain). */
+  conversationId?: string;
 };
 
-const RISK_ORDER: Record<RiskLevel, number> = { read: 0, write: 1, sensitive: 2 };
+const RISK_ORDER: Record<RiskLevel, number> = { read: 0, internal: 1, write: 2, sensitive: 3 };
 
 export type Tool<Args = unknown> = {
   name: string;
@@ -57,7 +61,7 @@ export class ToolRegistry {
     const parsed = tool.schema.safeParse(rawArgs);
     if (!parsed.success) return { kind: "rejected", reason: `Invalid arguments for "${name}"` };
     const description = tool.describe(parsed.data);
-    return tool.risk === "read"
+    return tool.risk === "read" || tool.risk === "internal"
       ? { kind: "run", tool, args: parsed.data, description }
       : { kind: "needs-approval", tool, args: parsed.data, description };
   }

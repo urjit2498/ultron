@@ -5,8 +5,21 @@ import { getDb } from "@/server/db/client";
 import { settings } from "@/server/db/schema";
 
 // Every setting is declared here with its schema, so unknown keys or bad values can't be stored.
+const profileField = z.string().trim().max(1000);
+
+/** The owner's "Who I am" profile, pinned into every turn. */
+export const profileSchema = z.object({
+  name: z.string().trim().max(100).default(""),
+  work: profileField.default(""),
+  goals: profileField.default(""),
+  preferences: profileField.default(""),
+  routines: profileField.default(""),
+});
+export type Profile = z.infer<typeof profileSchema>;
+
 const SETTINGS = {
   "voice.id": z.string().regex(/^[A-Za-z0-9]{10,40}$/, "Not a valid ElevenLabs voice id"),
+  profile: profileSchema,
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;

@@ -7,6 +7,8 @@ export type GeminiModels = Pick<GoogleGenAI["models"], "generateContent" | "gene
 export type GeminiConfig = {
   chatModel: string;
   embeddingModel?: string;
+  /** Output width for embeddings; must match the database column. */
+  embeddingDimensions?: number;
 };
 
 export function toGeminiContents(messages: ChatMessage[]): Content[] {
@@ -44,6 +46,7 @@ function toRequest(model: string, request: GenerateRequest): GenerateContentPara
     config: {
       systemInstruction: request.system,
       abortSignal: request.signal,
+      ...(request.responseJsonSchema ? { responseMimeType: "application/json", responseJsonSchema: request.responseJsonSchema } : {}),
       tools: request.tools?.length
         ? [{ functionDeclarations: request.tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }]
         : undefined,
@@ -124,10 +127,17 @@ Answer in two or three plain sentences.` }] }],
       }
     },
 
-    async embed(texts) {
+    async embed(texts, purpose = "document") {
       if (!config.embeddingModel) throw new Error("ULTRON_EMBEDDING_MODEL is not configured");
       if (texts.length === 0) return [];
-      const response = await models.embedContent({ model: config.embeddingModel, contents: texts });
+      const response = await models.embedContent({
+        model: config.embeddingModel,
+        contents: texts,
+        config: {
+          taskType: purpose === "query" ? "RETRIEVAL_QUERY" : "RETRIEVAL_DOCUMENT",
+          ...(config.embeddingDimensions ? { outputDimensionality: config.embeddingDimensions } : {}),
+        },
+      });
       const vectors = response.embeddings?.map((e) => e.values ?? []) ?? [];
       if (vectors.length !== texts.length) throw new Error(`Expected ${texts.length} embeddings, got ${vectors.length}`);
       return vectors;

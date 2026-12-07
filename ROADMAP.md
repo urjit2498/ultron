@@ -98,6 +98,10 @@ Next.js, React, TypeScript, Tailwind CSS; Google Gen AI SDK; Auth.js; Neon serve
 
 ## M3 — Memory
 
+**Status: built** on `claude/m3-memory`, tested live against Neon and Gemini.
+
+Built: `memories` table with 768-dimension Gemini embeddings and an HNSW cosine index; `remember` (an internal-risk tool: active at once, audited, de-duplicated) and `recall_memories` (read); suggested memories extracted after each turn (via `after()`), always `pending` until the owner keeps them; per-turn context made of the "Who I am" profile, pinned memories, then up to 8 relevant memories within a 3,000-character budget; a Memory screen with profile editor, review queue, search by meaning, edit (re-embeds), pin and delete. "Who I am" (M3.1) is folded in as the profile section. Turns never wait more than 5 s on memory.
+
 **Goal:** ULTRON remembers what matters and the owner stays in control of it.
 
 **Files and modules:** `src/server/memory/`, `memories` table + `pgvector` migration, Memory page, brain prompt assembly.

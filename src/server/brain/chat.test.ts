@@ -238,7 +238,7 @@ describe("tool context", () => {
     });
     const { deps, provider } = setup([[{ type: "tool-call", call: { id: "c1", name: "where", args: {} } }], [{ type: "text", delta: "ok" }]], registry);
     await collect(runChatTurn(deps, { message: "where am I", context: { location: { latitude: 23, longitude: 72.6 } } }));
-    expect(seen).toEqual([{ location: { latitude: 23, longitude: 72.6 } }]);
+    expect(seen).toEqual([{ location: { latitude: 23, longitude: 72.6 }, conversationId: "conv-1" }]);
     expect(provider.requests[0]?.system).toMatch(/location is shared/);
   });
 
@@ -255,4 +255,29 @@ describe("tool context", () => {
     const events = await collect(runChatTurn(deps, { message: "hi" }));
     expect(events.at(-1)).toEqual({ type: "error", message: "The model is slow to respond right now. Try again." });
   });
+});
+
+describe("deadlines", () => {
+  it("abandons a stream that ignores its abort signal", async () => {
+    const { deps } = setup([]);
+    deps.roundTimeoutMs = 30;
+    deps.provider = {
+      ...deps.provider,
+      async *stream() {
+        await new Promise(() => undefined); // never resolves, never checks the signal
+        yield { type: "done" as const };
+      },
+    };
+    const events = await collect(runChatTurn(deps, { message: "hi" }));
+    expect(events.at(-1)).toEqual({ type: "error", message: "The model is slow to respond right now. Try again." });
+  });
+
+  it("answers without memory when memory lookup stalls", async () => {
+    const { deps } = setup([[{ type: "text", delta: "hi" }]]);
+    deps.memory = { contextFor: () => new Promise(() => undefined) };
+    const started = Date.now();
+    const events = await collect(runChatTurn(deps, { message: "hi" }));
+    expect(events.at(-1)).toEqual({ type: "done" });
+    expect(Date.now() - started).toBeLessThan(6000);
+  }, 8000);
 });

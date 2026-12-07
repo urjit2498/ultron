@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { writeAudit } from "@/server/audit/log";
 import { getOwner } from "@/server/auth/auth";
@@ -5,6 +6,7 @@ import { ConversationNotFoundError, runChatTurn, type ChatEvent } from "@/server
 import { dbConversationStore } from "@/server/brain/store";
 import { EnvError, getEnv } from "@/server/config/env";
 import { getModelProvider } from "@/server/providers";
+import { getMemoryService } from "@/server/memory";
 import { createToolRegistry } from "@/server/tools";
 
 export const runtime = "nodejs";
@@ -39,8 +41,18 @@ export async function POST(request: Request) {
 
   const { location, ...turnInput } = body.data;
   const provider = getModelProvider();
+  const memory = getMemoryService(provider);
   const turn = runChatTurn(
-    { provider, registry: createToolRegistry(provider), store: dbConversationStore, audit: writeAudit },
+    {
+      provider,
+      registry: createToolRegistry(provider, memory),
+      store: dbConversationStore,
+      audit: writeAudit,
+      memory,
+      // Suggest memories after the response is sent, so it never slows the reply.
+      onTurnComplete: (done) =>
+        after(() => memory.suggestFrom(done).catch((e: unknown) => console.error("memory suggestion failed", e instanceof Error ? e.message : e))),
+    },
     { ...turnInput, context: { location }, signal: request.signal },
   );
 

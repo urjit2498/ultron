@@ -1,4 +1,4 @@
-import { bigint, index, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, jsonb, pgEnum, pgTable, text, timestamp, uuid, vector } from "drizzle-orm/pg-core";
 
 export const messageRole = pgEnum("message_role", ["user", "assistant"]);
 export const inputMode = pgEnum("input_mode", ["text", "voice"]);
@@ -61,3 +61,33 @@ export const settings = pgTable("settings", {
   value: jsonb("value").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Embedding width stored in the database. Changing it (or the embedding model) means re-embedding every memory. */
+export const EMBEDDING_DIMENSIONS = 768;
+
+export const memoryCategory = pgEnum("memory_category", ["preference", "fact", "project", "instruction", "work", "task", "conversation"]);
+/** active: used in prompts. pending: suggested by ULTRON, waiting for review. rejected: kept briefly so it isn't re-suggested. */
+export const memoryStatus = pgEnum("memory_status", ["active", "pending", "rejected"]);
+export const memorySource = pgEnum("memory_source", ["explicit", "inferred", "manual"]);
+
+export const memories = pgTable(
+  "memories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    content: text("content").notNull(),
+    category: memoryCategory("category").notNull(),
+    status: memoryStatus("status").notNull(),
+    source: memorySource("source").notNull(),
+    /** Pinned memories are included in every turn, regardless of relevance. */
+    pinned: boolean("pinned").notNull().default(false),
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }),
+    conversationId: uuid("conversation_id").references(() => conversations.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("memories_status_idx").on(t.status),
+    index("memories_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
+  ],
+);
