@@ -1,6 +1,7 @@
-import { bigint, index, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, index, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 export const messageRole = pgEnum("message_role", ["user", "assistant"]);
+export const inputMode = pgEnum("input_mode", ["text", "voice"]);
 export const auditActor = pgEnum("audit_actor", ["owner", "assistant", "job", "system"]);
 export const auditOutcome = pgEnum("audit_outcome", ["success", "failure", "denied", "pending"]);
 export const connectionStatus = pgEnum("connection_status", ["connected", "error", "revoked"]);
@@ -21,6 +22,8 @@ export const messages = pgTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     role: messageRole("role").notNull(),
     content: text("content").notNull(),
+    /** How the owner's turn was given; assistant replies inherit it so voice sessions can be listed. */
+    inputMode: inputMode("input_mode").notNull().default("text"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("messages_conversation_created_idx").on(t.conversationId, t.createdAt)],
@@ -49,5 +52,12 @@ export const connections = pgTable("connections", {
   scopes: text("scopes").array().notNull().default([]),
   encryptedTokens: text("encrypted_tokens"),
   connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Owner preferences, one row per key (e.g. "voice.id"). Values are validated by the settings module. */
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

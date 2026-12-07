@@ -26,6 +26,8 @@ const envSchema = z.object({
   // Later milestones: optional until the feature that needs them ships.
   ELEVENLABS_API_KEY: optionalString,
   ELEVENLABS_VOICE_ID: optionalString,
+  ELEVENLABS_TTS_MODEL: optionalString,
+  ELEVENLABS_STT_MODEL: optionalString,
   YOUTUBE_API_KEY: optionalString,
   TOKEN_ENCRYPTION_KEY: optionalString.refine(
     (v) => v === undefined || Buffer.from(v, "base64").length === 32,
@@ -54,6 +56,28 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
     );
   }
   return result.data;
+}
+
+export type VoiceConfig = { apiKey: string; defaultVoiceId: string; ttsModel: string; sttModel: string };
+
+/** Voice is enabled only when every ElevenLabs value is present; returns the missing names otherwise. */
+export function voiceConfig(env: Env): { config: VoiceConfig } | { missing: string[] } {
+  const entries = {
+    ELEVENLABS_API_KEY: env.ELEVENLABS_API_KEY,
+    ELEVENLABS_VOICE_ID: env.ELEVENLABS_VOICE_ID,
+    ELEVENLABS_TTS_MODEL: env.ELEVENLABS_TTS_MODEL,
+    ELEVENLABS_STT_MODEL: env.ELEVENLABS_STT_MODEL,
+  };
+  const missing = Object.entries(entries).filter(([, v]) => !v).map(([k]) => k);
+  if (missing.length) return { missing };
+  return {
+    config: {
+      apiKey: entries.ELEVENLABS_API_KEY!,
+      defaultVoiceId: entries.ELEVENLABS_VOICE_ID!,
+      ttsModel: entries.ELEVENLABS_TTS_MODEL!,
+      sttModel: entries.ELEVENLABS_STT_MODEL!,
+    },
+  };
 }
 
 let cached: Env | undefined;

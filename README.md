@@ -4,7 +4,7 @@ ULTRON is a personal, voice-first AI assistant for a single owner, in the spirit
 
 ## Status
 
-**Milestone 1 (Foundation) — built, not yet deployed.** It has not been run against real Google, Gemini or Neon credentials yet.
+**M1 Foundation and M2 Voice — built, not yet deployed.** Neon, Gemini and ElevenLabs have been checked with real credentials. Google sign-in still needs the local redirect URI added to the OAuth client.
 
 What works in M1:
 
@@ -17,7 +17,13 @@ What works in M1:
 - Settings shows real connection status (live database check; other services report "key set" or "not configured", never a fake "connected").
 - Start-up environment validation; CI for lint, typecheck, tests, build and a client-bundle secret scan.
 
-Not yet built: voice (M2), memory (M3), calendar (M4), YouTube and reports (M5), production hardening (M6). Those screens show empty states. See [ROADMAP.md](ROADMAP.md).
+What M2 adds:
+
+- Push-to-talk voice: tap the orb, speak, tap again; ULTRON answers aloud sentence by sentence in the chosen ElevenLabs voice (George by default), and you can interrupt at any time.
+- The orb ripples with your mic level while listening and pulses with the voice while speaking (still under reduced motion).
+- Voice picker in Settings and a Calls history of spoken conversations.
+
+Not yet built: memory (M3), calendar (M4), YouTube and reports (M5), production hardening (M6). Planned after voice and memory: a "who I am" profile, reusable skills and a Telegram channel. Screens for unbuilt features show empty states. See [ROADMAP.md](ROADMAP.md).
 
 ## Stack
 

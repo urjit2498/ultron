@@ -1,4 +1,6 @@
+import { VoicePicker } from "@/components/settings/VoicePicker";
 import { PageHeader } from "@/components/ui/EmptyState";
+import { getVoice } from "@/server/voice";
 import { getOwner, signOut } from "@/server/auth/auth";
 import { getConnectionStatuses, type ConnectionState } from "@/server/status/connections";
 
@@ -14,6 +16,13 @@ const BADGE: Record<ConnectionState, { label: string; className: string }> = {
 
 export default async function SettingsPage() {
   const [owner, statuses] = await Promise.all([getOwner(), getConnectionStatuses()]);
+  let voiceMissing: string[] = [];
+  try {
+    const voice = getVoice();
+    if ("missing" in voice) voiceMissing = voice.missing;
+  } catch {
+    voiceMissing = ["a valid environment"];
+  }
 
   async function signOutAction() {
     "use server";
@@ -38,6 +47,15 @@ export default async function SettingsPage() {
                 Sign out
               </button>
             </form>
+          </div>
+        </section>
+
+        <section aria-labelledby="voice">
+          <h2 id="voice" className="mb-3 text-xs uppercase tracking-widest text-muted">
+            Voice
+          </h2>
+          <div className="rounded-2xl border border-border bg-surface p-4">
+            {voiceMissing.length === 0 ? <VoicePicker /> : <p className="text-sm text-muted">Voice is off until these are set: {voiceMissing.join(", ")}.</p>}
           </div>
         </section>
 
