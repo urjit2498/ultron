@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { Orb, type OrbState } from "@/components/orb/Orb";
 import { VoiceEngine } from "@/components/voice/voice-engine";
 import { readEvents } from "@/lib/chat-events";
 import { parseDecision } from "@/lib/decision";
 import { BargeInDetector, VoiceActivityDetector } from "@/lib/voice/vad";
 import { SentenceChunker } from "@/lib/voice/sentences";
+import { Clock } from "./Clock";
+import { COMMAND_EVENT, type Command } from "./commands";
 import { useLocation } from "./useLocation";
 
 export type TranscriptEntry = { id: string; role: "user" | "assistant"; content: string; voice?: boolean };
@@ -16,6 +18,9 @@ type Props = {
   initialTranscript?: TranscriptEntry[];
   /** Server says ElevenLabs is configured. The browser still needs mic support. */
   voiceEnabled?: boolean;
+  /** Bottom-bar slots beside the Talk pill (e.g. weather on the left, briefing on the right). */
+  bottomLeft?: ReactNode;
+  bottomRight?: ReactNode;
 };
 
 /** Where the hands-free loop is. "off" means no session; typed questions still work. */
@@ -34,7 +39,7 @@ const HINT: Record<Phase, string> = {
   speaking: "Speaking · talk to interrupt",
 };
 
-export function AssistantView({ initialConversationId, initialTranscript = [], voiceEnabled = false }: Props) {
+export function AssistantView({ initialConversationId, initialTranscript = [], voiceEnabled = false, bottomLeft, bottomRight }: Props) {
   const [phase, setPhase] = useState<Phase>("off");
   const [error, setError] = useState<string | null>(null);
   const [youSaid, setYouSaid] = useState<string | null>(null);
@@ -329,6 +334,28 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
     void runTurn(text, "text");
   }
 
+  // Quick commands elsewhere on the page talk to the assistant through a window event.
+  const commandRef = useRef<(c: Command) => void>(() => undefined);
+  useEffect(() => {
+    commandRef.current = (command) => {
+      if (command.kind === "voice") return void onOrb();
+      if (command.kind === "compose") {
+        setKeyboardOpen(true);
+        setTyped(command.text);
+        return;
+      }
+      turnRef.current++;
+      abortRef.current?.abort();
+      engineRef.current?.interrupt();
+      void runTurn(command.text, voiceReady ? "voice" : "text");
+    };
+  });
+  useEffect(() => {
+    const onCommand = (e: Event) => commandRef.current((e as CustomEvent<Command>).detail);
+    window.addEventListener(COMMAND_EVENT, onCommand);
+    return () => window.removeEventListener(COMMAND_EVENT, onCommand);
+  }, []);
+
   function newConversation() {
     endSession();
     conversationRef.current = undefined;
@@ -343,8 +370,9 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
   const label = error && phase === "off" ? "Something went wrong" : approval && (phase === "off" || phase === "listening") ? "Waiting for your OK · say yes or no" : HINT[phase];
 
   return (
-    <div className="relative flex min-h-dvh flex-1 flex-col overflow-hidden">
-      <div className="flex items-center justify-end gap-2 px-4 pt-4 md:px-8 md:pt-6">
+    <div className="relative flex min-h-dvh flex-1 flex-col overflow-hidden xl:min-h-0">
+      <div className="flex items-center justify-between gap-2 px-4 pt-4 md:px-8 md:pt-6">
+        <Clock />
         <button
           type="button"
           onClick={() => setHistoryOpen(true)}
@@ -355,7 +383,7 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
         </button>
       </div>
 
-      <div className="flex flex-1 flex-col items-center justify-center gap-8 px-6 pb-36 md:pb-28">
+      <div className="flex flex-1 flex-col items-center justify-center gap-8 px-6 pb-40 md:pb-32">
         <button type="button" onClick={() => void onOrb()} aria-label={phase === "off" ? "Start talking to ULTRON" : "End conversation"} className="rounded-full">
           <Orb state={orbState} size="xl" levelRef={setOrb} />
         </button>
@@ -406,9 +434,11 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
         )}
       </div>
 
-      <div className="absolute inset-x-0 bottom-20 flex justify-center px-4 md:bottom-6">
+      <div className="absolute inset-x-0 bottom-20 grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 md:bottom-6 md:px-8">
+        {/* Phones: just the Talk pill; weather and briefing live in the panels below. */}
+        <div className="hidden min-w-0 justify-self-start md:block">{bottomLeft}</div>
         {keyboardOpen ? (
-          <form onSubmit={onType} className="flex w-full max-w-xl items-center gap-2 rounded-full border border-border bg-surface/95 p-1.5 pl-4 backdrop-blur focus-within:border-accent/60">
+          <form onSubmit={onType} className="col-span-3 row-start-1 flex w-full max-w-xl items-center gap-2 justify-self-center rounded-full border border-border bg-surface/95 p-1.5 pl-4 backdrop-blur focus-within:border-accent/60 md:col-span-1 md:w-[36rem]">
             <label htmlFor="type-input" className="sr-only">
               Type to ULTRON
             </label>
@@ -429,13 +459,25 @@ export function AssistantView({ initialConversationId, initialTranscript = [], v
             </button>
           </form>
         ) : (
-          <button type="button" onClick={() => setKeyboardOpen(true)} aria-label="Type instead" className="grid size-11 place-items-center rounded-full border border-border bg-surface/80 text-muted backdrop-blur hover:text-text">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" className="size-5" aria-hidden="true">
-              <rect x="2.5" y="6" width="19" height="12" rx="2" />
-              <path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7 14h10" />
-            </svg>
-          </button>
+          <div className="flex items-center gap-2 justify-self-center">
+            <button
+              type="button"
+              onClick={() => void onOrb()}
+              className={`talk-pill whitespace-nowrap rounded-full px-6 py-3 text-sm font-medium tracking-[0.18em] uppercase transition-colors md:px-9 md:py-3.5 ${
+                phase === "off" ? "border border-accent/60 bg-accent-soft text-text hover:bg-accent/30" : "border border-accent bg-accent text-white"
+              }`}
+            >
+              {phase === "off" ? (voiceReady ? "Talk to ULTRON" : "Ask ULTRON") : "End"}
+            </button>
+            <button type="button" onClick={() => setKeyboardOpen(true)} aria-label="Type instead" className="grid size-11 place-items-center rounded-full border border-border bg-surface/80 text-muted backdrop-blur hover:text-text">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" className="size-5" aria-hidden="true">
+                <rect x="2.5" y="6" width="19" height="12" rx="2" />
+                <path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h.01M7 14h10" />
+              </svg>
+            </button>
+          </div>
         )}
+        <div className="hidden min-w-0 justify-self-end md:block">{bottomRight}</div>
       </div>
 
       {historyOpen && (

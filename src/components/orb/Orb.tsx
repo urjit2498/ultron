@@ -1,4 +1,5 @@
 import type { Ref } from "react";
+import { ParticleOrb } from "./ParticleOrb";
 
 export type OrbState = "idle" | "listening" | "thinking" | "speaking" | "awaiting-approval" | "error";
 
@@ -20,7 +21,7 @@ const CORE: Record<OrbState, string> = {
   error: "from-accent/40 to-transparent",
 };
 
-const sizes = { sm: "size-10", md: "size-28", lg: "size-44 md:size-56", xl: "size-56 sm:size-64 md:size-72" } as const;
+const sizes = { sm: "size-10", md: "size-28", lg: "size-44 md:size-56", xl: "size-56 sm:size-64 md:size-72 xl:size-80 2xl:size-96" } as const;
 
 /** States in which the orb follows live audio level (mic while listening, ULTRON's voice while speaking). */
 const REACTIVE: OrbState[] = ["listening", "speaking"];
@@ -45,7 +46,9 @@ export function Orb({
   return (
     <div className="flex flex-col items-center gap-4">
       <div ref={levelRef} role="img" aria-label={`ULTRON: ${ORB_LABELS[state]}`} data-state={state} data-reactive={reactive || undefined} className={`orb relative ${sizes[size]}`}>
-        <div className={`orb-glow absolute inset-[-25%] rounded-full blur-3xl ${state === "error" ? "bg-accent/10" : state === "awaiting-approval" ? "bg-warn/15" : "bg-accent/20"}`} />
+        <div className={`orb-glow absolute inset-[-25%] rounded-full blur-3xl ${state === "error" ? "bg-warn/10" : state === "awaiting-approval" ? "bg-warn/10" : "bg-accent/20"}`} />
+        {/* CSS orb: shown until (or instead of) the WebGL particle sphere. */}
+        <div className="orb-css absolute inset-0">
         {state === "listening" && (
           <>
             <div className="orb-ripple absolute inset-0 rounded-full border border-accent/50" />
@@ -58,6 +61,8 @@ export function Orb({
         <div className={`orb-core absolute inset-0 rounded-full bg-radial-[at_35%_30%] ${CORE[state]} shadow-[inset_0_0_40px_rgba(0,0,0,0.6)]`} />
         <div className="absolute inset-[18%] rounded-full bg-radial-[at_40%_35%] from-white/25 via-transparent to-transparent" />
         {state === "error" && <div className="absolute inset-0 rounded-full border border-accent/60" />}
+        </div>
+        {size !== "sm" && <ParticleOrb state={state} size={size} />}
       </div>
       {showLabel && (
         <p className="text-xs uppercase tracking-[0.3em] text-muted" aria-live="polite">

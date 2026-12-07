@@ -34,6 +34,7 @@ export const ROUTE_LIMITS = {
   approvals: { limit: 30, windowMs: 60_000 },
   connect: { limit: 10, windowMs: 60_000 },
   jobs: { limit: 6, windowMs: 60_000 },
+  weather: { limit: 20, windowMs: 60_000 },
 } satisfies Record<string, RateLimit>;
 
 export type RouteName = keyof typeof ROUTE_LIMITS;

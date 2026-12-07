@@ -64,6 +64,22 @@ body {
   outline-offset: 2px;
 }
 
+/* Once the particle sphere is drawing, the CSS orb gives way and the glow softens. */
+.orb-css {
+  transition: opacity 600ms ease;
+}
+.orb:has(.orb-particles[data-ready]) .orb-css {
+  /* display, not opacity: some renderers still paint animated children of an opacity-0 parent. */
+  display: none;
+}
+/* With particles, the backing glow is a plain radial gradient (blur filters aren't drawn everywhere
+   and can show as a flat disc). */
+.orb:has(.orb-particles[data-ready]) .orb-glow {
+  background: radial-gradient(circle, rgb(255 120 130 / 0.16) 0%, rgb(229 36 59 / 0.1) 18%, rgb(229 36 59 / 0.03) 40%, transparent 62%) transparent;
+  filter: none;
+  opacity: 1;
+}
+
 /* Audio-reactive orb. --orb-level (0..1) is written per frame by the voice engine. */
 .orb {
   --orb-level: 0;
