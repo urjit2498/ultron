@@ -30,8 +30,13 @@ export type GenerateRequest = {
   system?: string;
   messages: ChatMessage[];
   tools?: ToolDefinition[];
+  /** Ask for JSON matching this schema instead of prose (used for memory suggestions). */
+  responseJsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
 };
+
+/** Retrieval embeddings are asymmetric: stored text and search queries are embedded differently. */
+export type EmbedPurpose = "document" | "query";
 
 export type GenerateResult = {
   text: string;
@@ -51,7 +56,7 @@ export interface ModelProvider {
   readonly id: string;
   generate(request: GenerateRequest): Promise<GenerateResult>;
   stream(request: GenerateRequest): AsyncIterable<StreamEvent>;
-  embed(texts: string[]): Promise<number[][]>;
+  embed(texts: string[], purpose?: EmbedPurpose): Promise<number[][]>;
   /** A short answer grounded in live web results, when the provider supports it. */
   search?(query: string): Promise<SearchResult>;
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import { GoogleGenAI } from "@google/genai";
 import { getEnv } from "@/server/config/env";
+import { EMBEDDING_DIMENSIONS } from "@/server/db/schema";
 import { createGeminiProvider } from "./gemini/adapter";
 import type { ModelProvider } from "./types";
 
@@ -15,6 +16,7 @@ export function getModelProvider(): ModelProvider {
       provider = createGeminiProvider(new GoogleGenAI({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY }).models, {
         chatModel: env.ULTRON_CHAT_MODEL,
         embeddingModel: env.ULTRON_EMBEDDING_MODEL,
+        embeddingDimensions: EMBEDDING_DIMENSIONS,
       });
       return provider;
   }

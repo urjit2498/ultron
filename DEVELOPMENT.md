@@ -61,7 +61,7 @@ All of these are server-only. Never prefix them with `NEXT_PUBLIC_`. On Vercel, 
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm test` | Vitest unit and integration tests |
 | `npm run db:generate` | Create a migration after changing `src/server/db/schema.ts` |
-| `npm run db:migrate` | Apply migrations to `DATABASE_URL` |
+| `npm run db:migrate` | Apply migrations to `DATABASE_URL` (over Neon's HTTP driver; reads `.env.local`) |
 
 CI (`.github/workflows/ci.yml`) runs lint, typecheck, tests and a secret-free build; fails if secret variable names appear in the client bundle; and fails if the schema changed without a migration.
 
