@@ -25,7 +25,7 @@ jobs:
       - run: npm run build
       - name: Client bundle contains no server secret names
         run: |
-          if grep -rlE "GOOGLE_GENERATIVE_AI_API_KEY|GOOGLE_CLIENT_SECRET|AUTH_SECRET|DATABASE_URL|ELEVENLABS_API_KEY|TOKEN_ENCRYPTION_KEY|YOUTUBE_API_KEY|GOOGLE_MAPS_API_KEY" .next/static; then
+          if grep -rlE "GOOGLE_GENERATIVE_AI_API_KEY|GOOGLE_CLIENT_SECRET|AUTH_SECRET|DATABASE_URL|ELEVENLABS_API_KEY|TOKEN_ENCRYPTION_KEY|YOUTUBE_API_KEY|GOOGLE_MAPS_API_KEY|CRON_SECRET" .next/static; then
             echo "Server secret names found in the client bundle"; exit 1
           fi
       - name: Migrations match the schema

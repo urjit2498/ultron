@@ -217,6 +217,10 @@ Built: incremental Google OAuth separate from sign-in (`calendar.readonly` first
 
 ## M5 — YouTube and Reports
 
+**Status: built** on `claude/m5-youtube-reports`. Video summaries, briefings and the job endpoint were tested live. YouTube search needs `YOUTUBE_API_KEY`.
+
+Built: video summaries by having Gemini watch the public YouTube URL directly (no transcript needed; tested live); YouTube Data API search for videos and channels plus video details (`YOUTUBE_API_KEY`); saved collections (`saved_videos`); a `reports` table with a Reports screen, report pages, Read aloud (ElevenLabs, sentence by sentence) and delete; a morning brief and end-of-day report built only from real data (calendar, today's conversations, pinned memories, pending suggestions), available on request (`create_briefing`, buttons) and on a schedule (Vercel Cron → `/api/jobs/:job`, protected by `CRON_SECRET`, 07:00 and 21:00 IST). Jobs only read data and write ULTRON's own reports. Uploader text, video content and invite titles are treated as data.
+
 **Goal:** search and summarise YouTube content and produce reports.
 
 **Files and modules:** `src/server/integrations/youtube/`, YouTube tools, report generation in the brain, Reports view.

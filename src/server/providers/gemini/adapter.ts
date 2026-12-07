@@ -127,6 +127,16 @@ Answer in two or three plain sentences.` }] }],
       }
     },
 
+    async watchVideo(url, prompt, signal) {
+      // Gemini reads public YouTube URLs directly, so no transcript is needed.
+      const response = await models.generateContent({
+        model: config.chatModel,
+        contents: [{ role: "user", parts: [{ fileData: { fileUri: url } }, { text: prompt }] }],
+        config: { abortSignal: signal },
+      });
+      return textOf(response);
+    },
+
     async embed(texts, purpose = "document") {
       if (!config.embeddingModel) throw new Error("ULTRON_EMBEDDING_MODEL is not configured");
       if (texts.length === 0) return [];
