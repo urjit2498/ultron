@@ -4,6 +4,8 @@ Milestone 1 (Foundation) is the current code. See [ROADMAP.md](ROADMAP.md) for w
 
 ## Prerequisites
 
+To run everything on free, local services instead (Ollama, Speaches, SearXNG, yt-dlp, local Postgres), follow [docs/LOCAL.md](docs/LOCAL.md). The list below is the paid/cloud setup.
+
 - Node.js 24 (CI uses 24; `>=20.9` is the minimum Next.js supports)
 - A Neon Postgres database (decided stack: Vercel + Neon, Auth.js, Drizzle — see [ARCHITECTURE.md §7](ARCHITECTURE.md#7-decisions)). `pgvector` is enabled in M3.
 - A Google Cloud project with:
@@ -37,12 +39,17 @@ The server validates the environment when it starts (`src/instrumentation.ts` �
 
 | Variable | Used by | Required |
 | --- | --- | --- |
-| `ULTRON_MODEL_PROVIDER` | Provider selection (`gemini`; empty = `gemini`) | M1 |
-| `ULTRON_CHAT_MODEL` | Gemini chat model id | M1 |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | Gemini provider | M1 |
+| `ULTRON_MODEL_PROVIDER` | Brain: `gemini` (default) or `openai-compatible` (Ollama and other local servers) | M1 |
+| `ULTRON_CHAT_MODEL` | Chat model id (Gemini id or Ollama tag) | M1 |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | Gemini. Required only while Gemini is used for chat, search or video | M1 |
+| `ULTRON_LLM_BASE_URL`, `ULTRON_LLM_API_KEY`, `ULTRON_LLM_TIMEOUT_MS` | Local model server (default `http://127.0.0.1:11434/v1`, no key, 120 s) | Local |
+| `ULTRON_VOICE_PROVIDER` | `elevenlabs` (default) or `openai-compatible` (Speaches) | Local |
+| `ULTRON_VOICE_BASE_URL`, `ULTRON_STT_MODEL`, `ULTRON_TTS_MODEL`, `ULTRON_TTS_VOICE` | Local voice server and models (defaults in `.env.example`) | Local |
+| `ULTRON_SEARCH_PROVIDER`, `SEARXNG_URL` | Web search: `gemini` or `searxng` (empty follows the brain) | Local |
+| `ULTRON_VIDEO_PROVIDER`, `ULTRON_YTDLP_PATH`, `ULTRON_VIDEO_MAX_AUDIO_MINUTES` | Video summaries: `gemini` or `transcript` (empty follows the brain) | Local |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (Calendar in M4) | M1 |
 | `ALLOWED_GOOGLE_ACCOUNT` | Single-owner allowlist | M1 |
-| `DATABASE_URL` | Neon Postgres | M1 |
+| `DATABASE_URL` | Postgres: Neon (HTTP driver) or any other Postgres with pgvector (standard driver), picked by host | M1 |
 | `AUTH_SECRET` | Session encryption (≥ 32 chars) | M1 |
 | `ULTRON_EMBEDDING_MODEL` | Embeddings | M3 |
 | `ELEVENLABS_API_KEY` | Voice. Needs the Text to Speech, Speech to Text and Voices (read) permissions | M2 |
@@ -68,7 +75,7 @@ All of these are server-only. Never prefix them with `NEXT_PUBLIC_`. On Vercel, 
 | `npm run db:generate` | Create a migration after changing `src/server/db/schema.ts` |
 | `npm run test:e2e` | Playwright journeys and accessibility checks (desktop and phone) against a production build with mocked APIs. Run `npm run build` first. `PLAYWRIGHT_CHROMIUM_PATH` reuses an installed Chromium |
 | `npm run check:bundle` | Performance budget: gzipped client JS (run after a build) |
-| `npm run db:migrate` | Apply migrations to `DATABASE_URL` (over Neon's HTTP driver; reads `.env.local`) |
+| `npm run db:migrate` | Apply migrations to `DATABASE_URL` (Neon over HTTP, any other Postgres over TCP; reads `.env.local`) |
 
 CI (`.github/workflows/ci.yml`) runs lint, typecheck, tests and a secret-free build; fails if secret variable names appear in the client bundle; and fails if the schema changed without a migration.
 
@@ -83,13 +90,15 @@ src/
   server/               server-only (each module imports "server-only")
     config/env.ts       env validation
     auth/               Auth.js config, allowlist, token encryption
-    db/                 Drizzle schema + Neon client
-    providers/          ModelProvider interface + gemini/ adapter
+    db/                 Drizzle schema + client (Neon HTTP or standard Postgres, by URL)
+    providers/          ModelProvider interface + gemini/ and openai-compatible/ (Ollama etc.) adapters
+    search/             SearXNG web search + safe page fetcher
+    video/              yt-dlp captions/audio, VTT cleanup, transcript-based video summaries
     brain/              chat turn orchestration, system prompt, conversation store
     tools/              registry with risk levels + built-in tools
     audit/              append-only audit writer
     status/             real connection status for Settings
-    voice/              ElevenLabs speech-to-text / text-to-speech client, limits, transcript cleanup
+    voice/              SpeechProvider interface: ElevenLabs and OpenAI-compatible (Speaches) clients, limits, transcript cleanup
     geo/                place search and driving routes: Google Maps Platform or OpenStreetMap
     settings/           validated owner preferences (e.g. chosen voice)
 drizzle/                SQL migrations (generated + custom)
@@ -106,6 +115,7 @@ Runtime:
 | `@google/genai` | Google's official Gemini SDK; used only inside `src/server/providers/gemini/`. |
 | `drizzle-orm` | Typed SQL queries and schema (decided). |
 | `@neondatabase/serverless` | Neon's HTTP driver — works in serverless functions without connection pooling setup. |
+| `postgres` | The standard Postgres driver (postgres.js), used when `DATABASE_URL` is not Neon, so ULTRON runs on a local Postgres with no Neon account. Neon's driver can't talk to plain Postgres. |
 | `zod` | Validation for env, request bodies and tool arguments. |
 | `server-only` | Makes the build fail if a server module is imported into client code. |
 
@@ -121,7 +131,7 @@ Development:
 | `@playwright/test`, `@axe-core/playwright` | End-to-end journeys in a real browser and automated WCAG checks (M6). |
 | `@types/node`, `@types/react`, `@types/react-dom` | Type definitions. |
 
-No other dependencies. Icons are inline SVG; fonts come from `next/font` (Geist). The particle orb is plain WebGL (`src/components/orb/particle-renderer.ts`, about 200 lines, with MIT-licensed simplex noise inlined) rather than three.js. That saves about 150 KB of client JS, keeps the bundle within budget, and the effect only needs one point draw and one line draw. In development, `/dev/orb` shows all six states side by side; it returns 404 in production. M2 voice adds none: ElevenLabs is called over plain `fetch` from `src/server/voice/elevenlabs.ts`, and the browser uses the built-in MediaRecorder and Web Audio APIs.
+No other dependencies. Icons are inline SVG; fonts come from `next/font` (Geist). The particle orb is plain WebGL (`src/components/orb/particle-renderer.ts`, about 200 lines, with MIT-licensed simplex noise inlined) rather than three.js. That saves about 150 KB of client JS, keeps the bundle within budget, and the effect only needs one point draw and one line draw. In development, `/dev/orb` shows all six states side by side; it returns 404 in production. M2 voice adds none: ElevenLabs is called over plain `fetch` from `src/server/voice/elevenlabs.ts`, and the browser uses the built-in MediaRecorder and Web Audio APIs. The local providers add none either: Ollama, Speaches and SearXNG are called over plain `fetch`, and yt-dlp is a separate program started with `execFile` (never a shell).
 
 ## Conventions
 

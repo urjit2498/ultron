@@ -1,6 +1,7 @@
 import { getGeoProvider } from "@/server/geo";
 import { getCalendarHub } from "@/server/calendars";
 import { createYouTubeClient } from "@/server/integrations/youtube/client";
+import { createYtDlp } from "@/server/video/ytdlp";
 import { dbReportStore, dbVideoStore, getBriefingService } from "@/server/reports";
 import type { MemoryService } from "@/server/memory/service";
 import type { ModelProvider } from "@/server/providers/types";
@@ -24,7 +25,8 @@ export function createToolRegistry(provider: ModelProvider, memory?: MemoryServi
   registry.register(listEventsTool(calendar)).register(findFreeTimeTool(calendar)).register(createEventTool(calendar)).register(moveEventTool(calendar));
   const youtube = process.env.YOUTUBE_API_KEY ? createYouTubeClient(process.env.YOUTUBE_API_KEY) : null;
   registry
-    .register(youtubeSearchTool(youtube))
+    // Without a key, video search falls back to yt-dlp (free, no account).
+    .register(youtubeSearchTool(youtube, youtube ? undefined : (query, max) => createYtDlp(process.env.ULTRON_YTDLP_PATH || "yt-dlp").search(query, max)))
     .register(summarizeVideoTool(provider, youtube, dbReportStore))
     .register(saveVideoTool(youtube, dbVideoStore))
     .register(listSavedVideosTool(dbVideoStore))

@@ -81,6 +81,8 @@ export const memories = pgTable(
     /** Pinned memories are included in every turn, regardless of relevance. */
     pinned: boolean("pinned").notNull().default(false),
     embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }),
+    /** The model that made `embedding`. Vectors from different models can't be compared; null = made before this column existed. */
+    embeddingModel: text("embedding_model"),
     conversationId: uuid("conversation_id").references(() => conversations.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

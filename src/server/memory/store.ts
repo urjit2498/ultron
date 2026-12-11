@@ -1,5 +1,5 @@
 import "server-only";
-import { and, cosineDistance, desc, eq, ilike, inArray, sql } from "drizzle-orm";
+import { and, cosineDistance, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/server/db/client";
 import { memories } from "@/server/db/schema";
 import type { Memory, MemoryStore, ScoredMemory } from "./types";
@@ -50,15 +50,25 @@ export const dbMemoryStore: MemoryStore = {
     return getDb().select(columns).from(memories).where(where).orderBy(desc(memories.pinned), desc(memories.updatedAt)).limit(limit);
   },
 
-  async nearest(embedding, { statuses, limit }): Promise<ScoredMemory[]> {
+  async nearest(embedding, { statuses, limit, embeddingModel }): Promise<ScoredMemory[]> {
     const distance = cosineDistance(memories.embedding, embedding);
+    const sameModel = embeddingModel ? or(eq(memories.embeddingModel, embeddingModel), isNull(memories.embeddingModel)) : undefined;
     const rows = await getDb()
       .select({ ...columns, distance: sql<number>`${distance}`.mapWith(Number) })
       .from(memories)
-      .where(and(inArray(memories.status, statuses), sql`${memories.embedding} is not null`))
+      .where(and(inArray(memories.status, statuses), sql`${memories.embedding} is not null`, sameModel))
       .orderBy(distance)
       .limit(limit);
     return rows;
+  },
+
+  async staleEmbeddings(embeddingModel, limit) {
+    return getDb()
+      .select({ id: memories.id, content: memories.content })
+      .from(memories)
+      .where(or(isNull(memories.embedding), isNull(memories.embeddingModel), ne(memories.embeddingModel, embeddingModel)))
+      .orderBy(desc(memories.updatedAt))
+      .limit(limit);
   },
 
   async pinned() {

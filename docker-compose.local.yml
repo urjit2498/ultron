@@ -1,0 +1,80 @@
+# ULTRON's free, local services. Every port is bound to 127.0.0.1, so nothing is reachable from
+# other machines unless you put Tailscale (or similar) in front of the app itself.
+#
+#   docker compose --env-file .env.local -f docker-compose.local.yml up -d
+#
+# Needs in .env.local: ULTRON_DB_PASSWORD and SEARXNG_SECRET (see docs/LOCAL.md).
+# Ollama is not started by default: on a Mac install it natively (Docker on macOS has no GPU access).
+# On Linux or Windows you can run it here with:  ... up -d --profile ollama   (or install it natively).
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ultron
+      POSTGRES_DB: ultron
+      POSTGRES_PASSWORD: ${ULTRON_DB_PASSWORD:?Set ULTRON_DB_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ultron -d ultron"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Speech-to-text (Whisper) and text-to-speech (Kokoro), OpenAI-compatible, on CPU.
+  # NVIDIA GPU: use image ghcr.io/speaches-ai/speaches:latest-cuda and uncomment `deploy` below.
+  speaches:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - speaches-models:/home/ubuntu/.cache/huggingface/hub
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # Self-hosted metasearch for the web_search tool.
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env.local}
+      SEARXNG_BASE_URL: http://127.0.0.1:8080/
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./deploy/searxng/settings.yml:/etc/searxng/settings.yml:ro
+
+  # Optional: Ollama in Docker (Linux / Windows with WSL 2). Mac users: install the app from ollama.com.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+      OLLAMA_MAX_LOADED_MODELS: "2"
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+volumes:
+  postgres-data:
+  speaches-models:
+  ollama-models:

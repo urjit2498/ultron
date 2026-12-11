@@ -1,5 +1,7 @@
 # ULTRON Architecture
 
+> **Local providers:** every paid service now has a free, local alternative behind the same interface, chosen per capability by configuration: brain and embeddings (OpenAI-compatible, e.g. Ollama), voice (Speaches), search (SearXNG), video (yt-dlp transcripts) and database (any Postgres). See [docs/LOCAL.md](docs/LOCAL.md).
+>
 > **Status:** M1 and M2 are built: app shell, API layer, brain (text and voice turns), provider interface + Gemini adapter, voice layer (ElevenLabs), tool registry, audit log, auth and the schema. Memory (§3.6), integrations (§3.8), scheduled jobs (§3.9) and the planned profile, skills and channels (§3.11) are design only. The brain offers only `read` tools to the model; the write/sensitive approval flow ships with the first write tool in M4.
 
 ## 1. Goals and constraints
@@ -21,8 +23,8 @@
    │  auth check on every request, input validation, streaming responses
    ▼
  Brain (orchestrator)
-   ├── Model providers ── Gemini adapter │ Claude adapter (later)
-   ├── Voice layer ────── ElevenLabs STT / TTS
+   ├── Model providers ── Gemini adapter │ OpenAI-compatible adapter (Ollama, local) │ Claude adapter (later)
+   ├── Voice layer ────── ElevenLabs STT / TTS │ OpenAI-compatible (Speaches: Whisper + Kokoro, local)
    ├── Memory ─────────── Postgres + pgvector
    ├── Tool registry ──── risk levels, confirmation gate
    │     └── Integrations ── Google Calendar │ YouTube
@@ -45,7 +47,9 @@ src/
   server/
     brain/             Orchestrator: turn loop, prompt assembly, tool dispatch
     providers/         ModelProvider interface + gemini/, claude/ adapters
-    voice/             ElevenLabs STT/TTS client
+    voice/             SpeechProvider: ElevenLabs or OpenAI-compatible (Speaches) STT/TTS
+    search/            SearXNG web search + safe page fetcher
+    video/             yt-dlp captions/audio + transcript-based summaries
     memory/            Memory store, embedding, retrieval, review queue
     tools/             Tool registry, risk levels, confirmation gate
     integrations/      google-calendar/, youtube/
@@ -144,13 +148,13 @@ mic ──MediaRecorder──▶ POST /api/voice/transcribe ──▶ ElevenLabs
 - **Per-turn context.** The browser may attach the device location to a chat request, only after the owner allows it. It is validated, handed to tools for that turn through `ToolContext`, and never stored or logged.
 - **`get_current_location`** (read) returns the coordinates and an area name. **`get_travel_info`** (read) resolves a place by name near the owner and returns road distance and driving time.
 - **Geo provider** (`src/server/geo/`): Google Maps Platform (Places API (New) Text Search, Routes API `computeRoutes`, Geocoding API; traffic-aware) when `GOOGLE_MAPS_API_KEY` is set, otherwise OpenStreetMap (Nominatim plus the public OSRM router; no key, no live traffic). With OpenStreetMap, the place name and coordinates are sent to those services for the lookup.
-- **`web_search`** (read) asks the model provider for a grounded answer (`ModelProvider.search`). For Gemini that's Google Search grounding, run as a separate request so built-in tools never mix with function calling. It needs a billed (paid-tier) Gemini API project; on the free tier it returns a clear "not enabled" result, which ULTRON relays.
+- **`web_search`** (read) asks the model provider for a grounded answer (`ModelProvider.search`). `ULTRON_SEARCH_PROVIDER` picks the implementation. **gemini**: Google Search grounding, run as a separate request so built-in tools never mix with function calling; it needs a billed (paid-tier) Gemini API project, and on the free tier returns a clear "not enabled" result. **searxng**: a self-hosted SearXNG returns results as JSON; ULTRON reads the top three pages through a safe fetcher (https only, public addresses only, each redirect re-checked, 1 MB and 8 s limits, scripts dropped) and asks the active model, with no tools offered, for a 2-4 sentence answer citing only those sources. Page text is wrapped as untrusted `<source>` data.
 - **Stall guard.** Each model call in a turn is abandoned after 60 s of no completion, so a hung upstream can't freeze the assistant.
 
 ### 3.6 Memory (built in M3)
 
 - **Storage.** `memories` (content, category, status `active|pending|rejected`, source `explicit|inferred|manual`, `pinned`, `embedding vector(768)`, HNSW cosine index). The profile lives in `settings` under `profile`.
-- **Embeddings** go through `ModelProvider.embed(texts, purpose)`, which maps to Gemini `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY` at 768 dimensions. The width is fixed per database (`EMBEDDING_DIMENSIONS`).
+- **Embeddings** go through `ModelProvider.embed(texts, purpose)`, which maps to Gemini `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY` at 768 dimensions, or for local models to the model's task prefixes (EmbeddingGemma, nomic). The width is fixed per database (`EMBEDDING_DIMENSIONS`) and checked on every vector. Each memory records the model that embedded it (`embedding_model`); search compares only vectors from the active model (rows from before the column count as current), and `/api/jobs/reembed-memories` re-embeds the rest after a switch.
 - **Each turn.** `contextFor(message)` gives the profile, pinned memories, and the closest active memories (cosine distance < 0.55, at most 8) within a budget. They're labelled as facts, not instructions, and capped at 5 s.
 - **Saving.** An explicit "remember…" calls the `remember` tool (risk `internal`: changes only ULTRON's own data, runs automatically, audited) and is active at once. Near-duplicates (distance < 0.1) are not stored twice.
 - **Suggestions.** After a successful turn, `after()` asks the model for at most three candidates as structured JSON. They're stored as `pending` and skipped if already known, waiting or rejected. Pending memories are never put in a prompt.
@@ -194,7 +198,7 @@ Each tool declares a name, description, input schema, handler and **risk level**
 ### 3.8a YouTube and reports (built in M5)
 
 - `src/server/integrations/youtube/client.ts`: Data API v3 search and video details with an API key (read-only, quota-aware errors). `parseVideoId` accepts watch, youtu.be, shorts and embed URLs.
-- **Summaries:** `ModelProvider.watchVideo(url, prompt)`. Gemini takes the public YouTube URL as `fileData`, so no transcript is needed. Private, age-restricted or very long videos return a clear "couldn't watch" instead of a made-up summary.
+- **Summaries:** `ModelProvider.watchVideo(url, prompt)`, chosen by `ULTRON_VIDEO_PROVIDER`. **gemini** takes the public YouTube URL as `fileData`, so no transcript is needed. **transcript** runs yt-dlp (an argument array via `execFile`, never a shell, URL after `--`) for video details and caption tracks: manual before automatic, the video's language, then English, then Hindi; captions are fetched only from YouTube hosts and cleaned from VTT. With no captions, the audio is downloaded to a temporary folder and transcribed by the local speech server (up to `ULTRON_VIDEO_MAX_AUDIO_MINUTES`, default 30). Long transcripts are summarised in about 6,000-token chunks, then merged. Transcripts are cached in memory per video. Private, age-restricted, live or very long videos return a clear reason instead of a made-up summary.
 - **Reports:** a `reports` table (`video_summary`, `daily_brief`, `end_of_day`). Saved videos live in `saved_videos` (unique per collection). Tools: `youtube_search`, `youtube_list_saved` (read); `youtube_summarize`, `youtube_save`, `create_briefing` (internal: they only write ULTRON's own records).
 - **Briefings:** the facts are gathered in code (calendar, today's conversations, pinned memories, pending suggestions) and passed to the model labelled as data. The model only writes them up.
 

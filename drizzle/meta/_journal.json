@@ -71,6 +71,13 @@
       "when": 1796652428998,
       "tag": "0009_calendar_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797009486124,
+      "tag": "0010_memory_embedding_model",
+      "breakpoints": true
     }
   ]
 }

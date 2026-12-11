@@ -46,9 +46,10 @@ The orb shows what ULTRON is doing: idle, listening, thinking, speaking, awaitin
 
 - **App:** TypeScript, Next.js 16 (App Router), React 19 and Tailwind CSS 4. It is installable as a PWA.
 - **Brain:** server-only modules in `src/server/` own reasoning, tools, memory, approvals and permissions.
-- **AI:** Gemini through the `ModelProvider` interface. Model ids come from configuration, never code.
-- **Voice:** ElevenLabs speech-to-text and text-to-speech, called only from the server.
-- **Data:** Neon Postgres with `pgvector`, through Drizzle ORM.
+- **AI:** Gemini or any OpenAI-compatible local server (Ollama) through the `ModelProvider` interface. Model ids come from configuration, never code.
+- **Voice:** ElevenLabs, or a local Speaches server (Whisper and Kokoro), called only from the server.
+- **Search and video:** Gemini, or self-hosted SearXNG and yt-dlp transcripts.
+- **Data:** Neon or local Postgres with `pgvector`, through Drizzle ORM.
 - **Auth:** Auth.js v5 with Google, limited to one allowlisted account. OAuth tokens are encrypted at rest.
 - **Safety:** daily spend caps for model and voice use, rate limits on API routes, a strict content security policy and a client-bundle secret scan in CI.
 
@@ -64,6 +65,8 @@ npm run dev                  # http://localhost:3000
 ```
 
 [DEVELOPMENT.md](DEVELOPMENT.md) explains every environment variable and the Google Cloud settings that calendars and YouTube need.
+
+**Free and local:** [docs/LOCAL.md](docs/LOCAL.md) runs ULTRON with no paid service (Ollama, Speaches, SearXNG, yt-dlp and Postgres in Docker), including where to get each remaining key.
 
 ### Checks
 
@@ -81,6 +84,7 @@ Not built yet: the Telegram channel, deployment to Vercel, which also enables sc
 - [ARCHITECTURE.md](ARCHITECTURE.md): modules, boundaries, data model, security model and decisions.
 - [ROADMAP.md](ROADMAP.md): milestones with acceptance criteria.
 - [DEVELOPMENT.md](DEVELOPMENT.md): setup, conventions, dependencies and why each one is there.
+- [docs/LOCAL.md](docs/LOCAL.md): running on free, open-source local services; keys and secrets step by step.
 - [.env.example](.env.example): environment variable names, with no values.
 
 ## Security

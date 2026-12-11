@@ -17,7 +17,7 @@ function cosineDistance(a: number[], b: number[]) {
   return 1 - dot / (norm(a) * norm(b) || 1);
 }
 
-type Row = Memory & { embedding: number[] | null; conversationId?: string | null };
+type Row = Memory & { embedding: number[] | null; embeddingModel?: string | null; conversationId?: string | null };
 
 function memoryStore(): MemoryStore & { rows: Row[] } {
   const rows: Row[] = [];
@@ -59,12 +59,15 @@ function memoryStore(): MemoryStore & { rows: Row[] } {
     async list({ status }) {
       return rows.filter((r) => !status || r.status === status).map(strip);
     },
-    async nearest(embedding, { statuses, limit }): Promise<ScoredMemory[]> {
+    async nearest(embedding, { statuses, limit, embeddingModel }): Promise<ScoredMemory[]> {
       return rows
-        .filter((r) => statuses.includes(r.status) && r.embedding)
+        .filter((r) => statuses.includes(r.status) && r.embedding && (!embeddingModel || !r.embeddingModel || r.embeddingModel === embeddingModel))
         .map((r) => ({ ...strip(r), distance: cosineDistance(embedding, r.embedding!) }))
         .sort((a, b) => a.distance - b.distance)
         .slice(0, limit);
+    },
+    async staleEmbeddings(model, limit) {
+      return rows.filter((r) => !r.embedding || r.embeddingModel !== model).slice(0, limit).map((r) => ({ id: r.id, content: r.content }));
     },
     async pinned() {
       return rows.filter((r) => r.pinned && r.status === "active").map(strip);
@@ -76,7 +79,7 @@ function memoryStore(): MemoryStore & { rows: Row[] } {
   };
 }
 
-function setup(suggestion = '{"memories":[]}') {
+function setup(suggestion = '{"memories":[]}', embeddingModel: string | null = null) {
   const store = memoryStore();
   const audits: AuditEntry[] = [];
   const provider = {
@@ -90,11 +93,25 @@ function setup(suggestion = '{"memories":[]}') {
     store,
     audit: async (e) => void audits.push(e),
     getProfile: async () => ({ name: "Urjit", work: "Building ULTRON", goals: "", preferences: "", routines: "" }),
+    embeddingModel,
   });
   return { service, store, audits, provider };
 }
 
 describe("memory service", () => {
+  it("records the embedding model and never compares vectors across models", async () => {
+    const { service, store } = setup(undefined, "embeddinggemma");
+    await service.remember("Prefers chai", "preference", "explicit");
+    expect(store.rows[0]).toMatchObject({ embeddingModel: "embeddinggemma" });
+    // A vector from another model (e.g. before switching off Gemini) is ignored by recall...
+    store.rows[0]!.embeddingModel = "gemini-embedding-001";
+    expect(await service.recall("chai")).toEqual([]);
+    // ...until the re-embed job refreshes it.
+    expect(await service.reembedStale()).toEqual({ reembedded: 1, failed: 0, remaining: 0 });
+    expect(store.rows[0]).toMatchObject({ embeddingModel: "embeddinggemma" });
+    expect((await service.recall("chai")).map((m) => m.content)).toEqual(["Prefers chai"]);
+  });
+
   it("saves explicit memories as active and skips near-duplicates", async () => {
     const { service, store } = setup();
     const first = await service.remember("Prefers chai over everything", "preference", "explicit");

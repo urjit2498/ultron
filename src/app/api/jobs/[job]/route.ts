@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { writeAuditSafely } from "@/server/audit/log";
 import { rateLimited } from "@/server/http/guard";
+import { getMemoryService } from "@/server/memory";
 import { getModelProvider } from "@/server/providers";
 import { getBriefingService } from "@/server/reports";
 import type { BriefingKind } from "@/server/reports/briefing";
@@ -28,7 +29,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ job:
   const limited = rateLimited("jobs");
   if (limited) return limited;
   if (!authorized(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  const kind = JOBS[(await params).job];
+  const job = (await params).job;
+  if (job === "reembed-memories") return reembedMemories();
+  const kind = JOBS[job];
   if (!kind) return Response.json({ error: "Unknown job" }, { status: 404 });
   try {
     const report = await getBriefingService(getModelProvider()).generate(kind);
@@ -36,6 +39,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ job:
     return Response.json({ reportId: report.id, title: report.title });
   } catch (error) {
     await writeAuditSafely({ actor: "job", action: `job.${kind}`, outcome: "failure", summary: error instanceof Error ? error.message.slice(0, 300) : undefined });
+    return Response.json({ error: "Job failed" }, { status: 500 });
+  }
+}
+
+/**
+ * After switching ULTRON_EMBEDDING_MODEL (for example from Gemini to a local embeddinggemma), re-embeds
+ * memories in batches. Call again until `remaining` is 0. Only rewrites ULTRON's own memory vectors.
+ */
+async function reembedMemories() {
+  try {
+    const result = await getMemoryService(getModelProvider()).reembedStale(50);
+    return Response.json(result);
+  } catch (error) {
+    await writeAuditSafely({ actor: "job", action: "job.reembed_memories", outcome: "failure", summary: error instanceof Error ? error.message.slice(0, 300) : undefined });
     return Response.json({ error: "Job failed" }, { status: 500 });
   }
 }
