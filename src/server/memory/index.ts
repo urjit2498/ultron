@@ -8,7 +8,7 @@ import { dbMemoryStore } from "./store";
 let service: MemoryService | undefined;
 
 export function getMemoryService(provider: ModelProvider): MemoryService {
-  service ??= createMemoryService({ provider, store: dbMemoryStore, audit: writeAudit, getProfile: () => getSetting("profile") });
+  service ??= createMemoryService({ provider, store: dbMemoryStore, audit: writeAudit, getProfile: () => getSetting("profile"), embeddingModel: process.env.ULTRON_EMBEDDING_MODEL?.trim() || null });
   return service;
 }
 

@@ -19,6 +19,8 @@ export type Profile = z.infer<typeof profileSchema>;
 
 const SETTINGS = {
   "voice.id": z.string().regex(/^[A-Za-z0-9]{10,40}$/, "Not a valid ElevenLabs voice id"),
+  /** A voice on the local speech server, e.g. Kokoro's "bm_george". */
+  "voice.local.id": z.string().regex(/^[A-Za-z0-9_.:-]{1,80}$/, "Not a valid voice id"),
   profile: profileSchema,
   "skills.seeded": z.boolean(),
 } as const;

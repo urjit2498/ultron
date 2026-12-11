@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EnvError, parseEnv, voiceConfig } from "./env";
+import { EnvError, LOCAL_VOICE_DEFAULTS, parseEnv, selectedVoiceConfig, voiceConfig } from "./env";
 
 const valid = {
   AUTH_SECRET: "x".repeat(32),
@@ -35,7 +35,8 @@ describe("parseEnv", () => {
 
   it("names every missing required variable", () => {
     const problems = problemsFor({});
-    for (const name of Object.keys(valid)) expect(problems).toContain(`${name} is missing`);
+    // The Gemini key is checked once the rest is valid (it depends on which providers are chosen).
+    for (const name of Object.keys(valid).filter((n) => n !== "GOOGLE_GENERATIVE_AI_API_KEY")) expect(problems).toContain(`${name} is missing`);
   });
 
   it("treats empty strings as missing", () => {
@@ -72,5 +73,39 @@ describe("parseEnv", () => {
   it("validates TOKEN_ENCRYPTION_KEY length when present", () => {
     expect(problemsFor({ ...valid, TOKEN_ENCRYPTION_KEY: Buffer.from("too short").toString("base64") })).toHaveLength(1);
     expect(problemsFor({ ...valid, TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("base64") })).toEqual([]);
+  });
+
+  it("requires the Gemini key only while a Gemini provider is selected", () => {
+    const noKey: Record<string, string> = { ...valid };
+    delete noKey.GOOGLE_GENERATIVE_AI_API_KEY;
+    expect(problemsFor(noKey)).toEqual(["GOOGLE_GENERATIVE_AI_API_KEY is missing"]);
+    const local = parseEnv({ ...noKey, ULTRON_MODEL_PROVIDER: "openai-compatible" });
+    expect(local.ULTRON_MODEL_PROVIDER).toBe("openai-compatible");
+    expect(local.ULTRON_LLM_BASE_URL).toBe("http://127.0.0.1:11434/v1");
+    // A local brain with Gemini search still needs the key.
+    expect(problemsFor({ ...noKey, ULTRON_MODEL_PROVIDER: "openai-compatible", ULTRON_SEARCH_PROVIDER: "gemini" })).toEqual(["GOOGLE_GENERATIVE_AI_API_KEY is missing"]);
+  });
+
+  it("defaults search and video to follow the model provider", () => {
+    const paid = parseEnv(valid);
+    expect([paid.ULTRON_SEARCH_PROVIDER, paid.ULTRON_VIDEO_PROVIDER]).toEqual(["gemini", "gemini"]);
+    const local = parseEnv({ ...valid, ULTRON_MODEL_PROVIDER: "openai-compatible" });
+    expect([local.ULTRON_SEARCH_PROVIDER, local.ULTRON_VIDEO_PROVIDER]).toEqual(["searxng", "transcript"]);
+    const mixed = parseEnv({ ...valid, ULTRON_SEARCH_PROVIDER: "searxng", ULTRON_VIDEO_PROVIDER: "" });
+    expect([mixed.ULTRON_SEARCH_PROVIDER, mixed.ULTRON_VIDEO_PROVIDER]).toEqual(["searxng", "gemini"]);
+  });
+
+  it("rejects unknown search or voice providers and a malformed local URL", () => {
+    const problems = problemsFor({ ...valid, ULTRON_SEARCH_PROVIDER: "bing", ULTRON_VOICE_PROVIDER: "x", ULTRON_LLM_BASE_URL: "not a url" });
+    expect(problems.map((p) => p.split(" ")[0])).toEqual(expect.arrayContaining(["ULTRON_SEARCH_PROVIDER", "ULTRON_VOICE_PROVIDER", "ULTRON_LLM_BASE_URL"]));
+  });
+
+  it("turns local voice on without any key, with modest default models", () => {
+    const env = parseEnv({ ...valid, ULTRON_VOICE_PROVIDER: "openai-compatible" });
+    expect(selectedVoiceConfig(env)).toEqual({
+      provider: "openai-compatible",
+      config: { baseUrl: "http://127.0.0.1:8000/v1", sttModel: LOCAL_VOICE_DEFAULTS.sttModel, ttsModel: LOCAL_VOICE_DEFAULTS.ttsModel, defaultVoiceId: "bm_george" },
+    });
+    expect(selectedVoiceConfig(parseEnv(valid))).toEqual({ missing: ["ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "ELEVENLABS_TTS_MODEL", "ELEVENLABS_STT_MODEL"] });
   });
 });

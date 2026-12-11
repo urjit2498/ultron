@@ -1,29 +1,37 @@
 import "server-only";
-import { getEnv, voiceConfig } from "@/server/config/env";
+import { getEnv, selectedVoiceConfig } from "@/server/config/env";
 import { getSetting } from "@/server/settings/store";
-import { createElevenLabsClient, type ElevenLabsClient } from "./elevenlabs";
+import { createElevenLabsClient } from "./elevenlabs";
+import { createOpenAICompatibleSpeech } from "./openai-compatible";
+import type { SpeechProvider } from "./types";
 
-export type VoiceRuntime = { client: ElevenLabsClient; defaultVoiceId: string };
+export type VoiceRuntime = { client: SpeechProvider; defaultVoiceId: string; provider: "elevenlabs" | "openai-compatible" };
 
 let runtime: VoiceRuntime | undefined;
 
-/** The voice runtime, or the names of the missing variables when voice isn't configured. */
+/** The voice runtime chosen by ULTRON_VOICE_PROVIDER, or the names of the missing variables. */
 export function getVoice(): VoiceRuntime | { missing: string[] } {
   if (runtime) return runtime;
-  const result = voiceConfig(getEnv());
+  const result = selectedVoiceConfig(getEnv());
   if ("missing" in result) return result;
-  runtime = { client: createElevenLabsClient(result.config), defaultVoiceId: result.config.defaultVoiceId };
+  runtime =
+    result.provider === "elevenlabs"
+      ? { provider: "elevenlabs", client: createElevenLabsClient(result.config), defaultVoiceId: result.config.defaultVoiceId }
+      : { provider: "openai-compatible", client: createOpenAICompatibleSpeech(result.config), defaultVoiceId: result.config.defaultVoiceId };
   return runtime;
 }
 
-/** The owner's chosen voice, falling back to ELEVENLABS_VOICE_ID (George by default). */
+/** The setting key for the chosen voice. Kept per provider so switching never sends a foreign voice id. */
+export const voiceSettingKey = (voice: Pick<VoiceRuntime, "provider">) => (voice.provider === "elevenlabs" ? "voice.id" : "voice.local.id");
+
+/** The owner's chosen voice, falling back to the provider's default (George by default). */
 export async function selectedVoiceId(voice: VoiceRuntime): Promise<string> {
   try {
-    return (await getSetting("voice.id")) ?? voice.defaultVoiceId;
+    return (await getSetting(voiceSettingKey(voice))) ?? voice.defaultVoiceId;
   } catch {
     return voice.defaultVoiceId;
   }
 }
 
-export { VoiceProviderError } from "./elevenlabs";
-export type { Voice } from "./elevenlabs";
+export { VoiceProviderError } from "./types";
+export type { SpeechProvider, Voice } from "./types";

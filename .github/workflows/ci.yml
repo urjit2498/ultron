@@ -25,7 +25,7 @@ jobs:
       - run: npm run build
       - name: Client bundle contains no server secret names
         run: |
-          if grep -rlE "GOOGLE_GENERATIVE_AI_API_KEY|GOOGLE_CLIENT_SECRET|AUTH_SECRET|DATABASE_URL|ELEVENLABS_API_KEY|TOKEN_ENCRYPTION_KEY|YOUTUBE_API_KEY|GOOGLE_MAPS_API_KEY|CRON_SECRET" .next/static; then
+          if grep -rlE "GOOGLE_GENERATIVE_AI_API_KEY|GOOGLE_CLIENT_SECRET|AUTH_SECRET|DATABASE_URL|ELEVENLABS_API_KEY|TOKEN_ENCRYPTION_KEY|YOUTUBE_API_KEY|GOOGLE_MAPS_API_KEY|CRON_SECRET|ULTRON_LLM_API_KEY|ULTRON_VOICE_API_KEY|SEARXNG_SECRET|ULTRON_DB_PASSWORD" .next/static; then
             echo "Server secret names found in the client bundle"; exit 1
           fi
       - name: Performance budget
@@ -40,3 +40,32 @@ jobs:
           if [ -n "$(git status --porcelain drizzle)" ]; then
             echo "Schema changed without a migration. Run npm run db:generate and commit the result."; git status --porcelain drizzle; exit 1
           fi
+
+  # The local stack: migrations must apply to plain Postgres + pgvector (the docker-compose.local.yml image).
+  local-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: ultron
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: ultron
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ultron -d ultron" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Migrations apply to local Postgres
+        run: node scripts/migrate.mjs
+        env:
+          DATABASE_URL: postgres://ultron:ci-only-password@127.0.0.1:5432/ultron
+      - name: Migrations are idempotent
+        run: node scripts/migrate.mjs
+        env:
+          DATABASE_URL: postgres://ultron:ci-only-password@127.0.0.1:5432/ultron

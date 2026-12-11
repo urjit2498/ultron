@@ -1,27 +1,13 @@
 // ElevenLabs over plain HTTP (no SDK). Server-only by construction: the key is a constructor argument.
 
+import { VoiceProviderError, type SpeechProvider } from "./types";
+
 const BASE = "https://api.elevenlabs.io";
 
-export type Voice = { id: string; name: string; description: string | null; previewUrl: string | null };
+export type { Voice } from "./types";
+export { VoiceProviderError };
 
-export class VoiceProviderError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    /** ElevenLabs' machine-readable reason, e.g. "missing_permissions". Never contains the key. */
-    readonly reason: string | null,
-  ) {
-    super(message);
-    this.name = "VoiceProviderError";
-  }
-}
-
-export type ElevenLabsClient = {
-  transcribe(audio: Blob, filename: string): Promise<{ text: string; languageCode: string | null }>;
-  /** Returns an MP3 byte stream, starting as soon as the first audio is ready. */
-  synthesize(text: string, voiceId: string, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>>;
-  listVoices(): Promise<Voice[]>;
-};
+export type ElevenLabsClient = SpeechProvider;
 
 async function fail(response: Response, what: string): Promise<never> {
   let reason: string | null = null;

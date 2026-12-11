@@ -47,6 +47,16 @@ describe("YouTube tools", () => {
     expect(await youtubeSearchTool(null).run({ query: "zoo", type: "video", max: 5 }, {})).toMatchObject({ error: "youtube_not_configured" });
   });
 
+  it("search falls back to keyless yt-dlp search for videos", async () => {
+    const hit = { videoId: "jNQXAC9IVRw", title: "Me at the zoo", channel: "jawed", url: "https://www.youtube.com/watch?v=jNQXAC9IVRw", description: "" };
+    const fallback = vi.fn(async () => [hit]);
+    expect(await youtubeSearchTool(null, fallback).run({ query: "zoo", type: "video", max: 3 }, {})).toEqual({ videos: [hit] });
+    expect(fallback).toHaveBeenCalledWith("zoo", 3);
+    expect(await youtubeSearchTool(null, fallback).run({ query: "zoo", type: "channel", max: 3 }, {})).toMatchObject({ error: "youtube_not_configured" });
+    const failing = vi.fn(async () => Promise.reject(Object.assign(new Error("x"), { hint: "yt-dlp isn't installed" })));
+    expect(await youtubeSearchTool(null, failing).run({ query: "zoo", type: "video", max: 3 }, {})).toEqual({ error: "youtube_failed", hint: "yt-dlp isn't installed" });
+  });
+
   it("summarise watches the canonical URL and saves a report", async () => {
     const watchVideo = vi.fn<(url: string, prompt: string) => Promise<string>>(async () => "A short clip at the zoo.\n- Elephants have long trunks");
     const provider = { watchVideo } as unknown as ModelProvider;

@@ -286,3 +286,18 @@ Still needs a deployment: backups and a restore drill on Neon, an error-tracking
 - Restore from backup tested and documented.
 - CI blocks on secret detection and high-severity vulnerabilities.
 - Lighthouse/axe checks meet agreed thresholds on mobile.
+
+## Local providers — free, open-source stack
+
+Every paid service can be swapped for a free, local one, per capability, by configuration. Setup: [docs/LOCAL.md](docs/LOCAL.md).
+
+Built:
+
+- Brain and embeddings on any OpenAI-compatible server (`ULTRON_MODEL_PROVIDER=openai-compatible`, Ollama by default): streamed text and tool calls, JSON output with one retry, `<think>` text never shown or spoken, inline `<tool_call>` blocks parsed, a fallback model, readable errors when the server is down or a model is missing.
+- Memory records which model made each vector; search never compares vectors across models; `/api/jobs/reembed-memories` re-embeds after a switch.
+- Voice on Speaches (`ULTRON_VOICE_PROVIDER=openai-compatible`): Whisper transcription, Kokoro speech (George, `bm_george`), voice list in Settings. No key needed.
+- Web search on self-hosted SearXNG with a safe page fetcher and source-cited answers from the local model.
+- Video summaries from yt-dlp captions, with local Whisper for videos without captions; keyless YouTube search through yt-dlp.
+- Local Postgres + pgvector (standard driver, picked by `DATABASE_URL`), `docker-compose.local.yml`, CI migration check on plain Postgres.
+
+Not built yet: an in-app scheduler for reports off Vercel (use cron, see docs/LOCAL.md), a Settings screen to switch providers and run live health checks, picking a Hindi voice automatically for Hindi replies, a stored transcript cache and background jobs for long uncaptioned videos, and meeting summaries.
